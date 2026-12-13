@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret Direct Mouse Control</title>
+  <title>EV3 Turret Control — Stable</title>
   <style>
     :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474}
     *{box-sizing:border-box}
@@ -66,6 +66,8 @@
     .controlRow label{color:#cbd7e4}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
     input[type=range]{width:100%;accent-color:var(--blue);margin:6px 0 2px}
+    .nudgeRow{display:flex;gap:6px;margin-top:6px}
+    .nudgeRow button{flex:1;padding:5px 6px;font-size:11px}
     @media(max-width:900px){.layout{grid-template-columns:1fr}.telemetry{grid-template-columns:1fr}}
   </style>
 </head>
@@ -74,7 +76,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET DIRECT CONTROL<small>ZERO DRIFT • EXACT AIM • COOKIES</small></div>
+        <div>TURRET DIRECT CONTROL<small>STABLE PROTOCOL • EXACT POSITIONING • COOKIES</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -89,30 +91,43 @@
       <button id="disconnectBtn" disabled>Від'єднати</button>
     </div>
 
+    <!-- ПОТОЧНІ КООРДИНАТИ МОТОРІВ + КНОПКИ КАЛІБРУВАННЯ -->
     <section class="telemetry">
       <div class="telCard">
         <div class="telInfo">
           <span>Мотор A (Поворот PAN)</span>
-          <strong id="realA">0°</strong>
+          <strong id="posA">0°</strong>
           <small>Ціль: <b id="targetAVal">0°</b> • Швидк.: <b id="spdAVal">0%</b></small>
+          <div class="nudgeRow">
+            <button type="button" class="miniBtn" data-nudge="A" data-deg="-10">-10°</button>
+            <button type="button" class="miniBtn" data-nudge="A" data-deg="10">+10°</button>
+            <button type="button" class="miniBtn" id="zeroABtn" disabled>0°</button>
+          </div>
         </div>
-        <button class="miniBtn" id="zeroABtn" disabled>0° для A</button>
       </div>
       <div class="telCard">
         <div class="telInfo">
           <span>Мотор B (Нахил TILT)</span>
-          <strong id="realB">0°</strong>
+          <strong id="posB">0°</strong>
           <small>Ціль: <b id="targetBVal">0°</b> • Швидк.: <b id="spdBVal">0%</b></small>
+          <div class="nudgeRow">
+            <button type="button" class="miniBtn" data-nudge="B" data-deg="-10">-10°</button>
+            <button type="button" class="miniBtn" data-nudge="B" data-deg="10">+10°</button>
+            <button type="button" class="miniBtn" id="zeroBBtn" disabled>0°</button>
+          </div>
         </div>
-        <button class="miniBtn" id="zeroBBtn" disabled>0° для B</button>
       </div>
       <div class="telCard">
         <div class="telInfo">
           <span>Мотор C (Стрільба)</span>
-          <strong id="realC">0°</strong>
-          <small>Обороти: <b id="realCTurns">0.00 об.</b></small>
+          <strong id="posC">0°</strong>
+          <small>Обороти: <b id="posCTurns">0.00 об.</b></small>
+          <div class="nudgeRow">
+            <button type="button" class="miniBtn" data-nudge="C" data-deg="-30">-30°</button>
+            <button type="button" class="miniBtn" data-nudge="C" data-deg="30">+30°</button>
+            <button type="button" class="miniBtn" id="zeroCBtn" disabled>0°</button>
+          </div>
         </div>
-        <button class="miniBtn" id="zeroCBtn" disabled>0° для C</button>
       </div>
     </section>
 
@@ -120,11 +135,11 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ НАВЕДЕННЯ (A + B)</strong>
-          <span>Курсор вправо = вправо • Курсор вліво = вліво • ЛКМ = вогонь (C)</span>
+          <span>Рух миші — наведення • ЛКМ — вогонь (C)</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">DIRECT POSITION MAPPING • NO AUTO-DRIFT</div>
+            <div class="stageLabel">DIRECT POSITION CONTROL • NO DRIFT</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Підключи EV3 та увімкни керування мишкою</div>
@@ -223,10 +238,6 @@
   const OP_OUTPUT_STOP = 0xA3;
   const OP_OUTPUT_STEP_SPEED = 0xAE;
   const OP_OUTPUT_CLR_COUNT = 0xB2;
-  const OP_OUTPUT_GET_COUNT = 0xB3;
-
-  // Deadband in degrees: once within +/-3 deg of target, stop commanding so motor never hunts/drifts
-  const DEADBAND_DEG = 3;
 
   const $ = (id) => document.getElementById(id);
 
@@ -245,23 +256,23 @@
 
   let port = null;
   let writer = null;
-  let reader = null;
-  let readBuffer = new Uint8Array(0);
   let messageCounter = 1;
   let connected = false;
   let mouseEnabled = false;
   let isFiring = false;
-  let cursorMoving = false;
-  let cursorIdleTimer = null;
-
   let pumpTimer = null;
-  let pollTimer = null;
   let pumpBusy = false;
 
-  let realAngles = { A: 0, B: 0, C: 0 };
+  // Tracked motor positions in degrees
+  const pos = { A: 0, B: 0, C: 0 };
   let targetPan = 0;
   let targetTilt = 0;
 
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  // --- SYNC TURNS <-> DEGREES ---
   $('cTurns').addEventListener('input', () => {
     const turns = clamp(parseFloat($('cTurns').value) || 0, 0.1, 6);
     $('cTurnDeg').value = Math.round(turns * 360);
@@ -274,17 +285,34 @@
     saveSettings();
   });
 
+  // --- GRAB CURRENT ANGLE ---
   document.querySelectorAll('[data-grab]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const motor = btn.dataset.grab;
-      const targetInput = $(btn.dataset.target);
-      if (targetInput) {
-        targetInput.value = Math.round(realAngles[motor]);
+      const m = btn.dataset.grab;
+      const el = $(btn.dataset.target);
+      if (el) {
+        el.value = Math.round(pos[m]);
         saveSettings();
       }
     });
   });
 
+  // --- NUDGE BUTTONS (-10° / +10° / -30° / +30°) FOR EASY CALIBRATION ---
+  document.querySelectorAll('[data-nudge]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!connected || isFiring) return;
+      const m = btn.dataset.nudge;
+      const deg = Number(btn.dataset.deg);
+      const mask = m === 'A' ? PORT_A : m === 'B' ? PORT_B : PORT_C;
+      await moveMotorStep(mask, deg, 45, 10);
+      pos[m] += deg;
+      if (m === 'A') targetPan = pos.A;
+      if (m === 'B') targetTilt = pos.B;
+      updateUI();
+    });
+  });
+
+  // --- COOKIES & STORAGE ---
   function saveSettings() {
     const data = {};
     settingIds.forEach(id => {
@@ -292,18 +320,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v4=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v4', json); } catch {}
+    document.cookie = `ev3_turret_v5=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v5', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v4=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v5=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v4'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v5'); } catch {}
     }
     if (raw) {
       try {
@@ -315,7 +343,7 @@
             else el.value = data[id];
           }
         });
-      } catch (e) { console.warn('Помилка читання налаштувань', e); }
+      } catch (e) { console.warn(e); }
     }
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
@@ -326,40 +354,39 @@
     $(id).addEventListener('input', saveSettings);
   });
 
-  function clamp(val, min, max) {
-    return Math.max(min, Math.min(max, val));
-  }
-
+  // --- EV3 DIRECT COMMANDS (NO-REPLY 0x80 FOR ZERO BLUETOOTH LAG) ---
   function lc4(value) {
     const v = Math.round(value);
     return [0x83, v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
   }
 
-  async function sendCommand(bytecode, globalBytes = 0, withReply = false) {
-    if (!writer) return;
+  function makePacket(bytecode) {
     const counter = messageCounter++ & 0xFFFF;
-    const cmdType = withReply ? 0x00 : 0x80;
-    const header = [counter & 0xFF, (counter >> 8) & 0xFF, cmdType, globalBytes & 0xFF, (globalBytes >> 8) & 0xFF];
-    const body = [...header, ...bytecode];
+    const body = [counter & 0xFF, (counter >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
     const packet = new Uint8Array(body.length + 2);
     packet[0] = body.length & 0xFF;
     packet[1] = (body.length >> 8) & 0xFF;
     packet.set(body, 2);
-    await writer.write(packet);
+    return packet;
+  }
+
+  async function writeCommand(bytecode) {
+    if (!writer) return;
+    await writer.write(makePacket(bytecode));
   }
 
   async function stopMotors(mask = MOTOR_MASK_ALL, brake = 0) {
     if (!writer) return;
-    await sendCommand([OP_OUTPUT_STOP, 0x00, mask, brake ? 0x01 : 0x00]);
+    await writeCommand([OP_OUTPUT_STOP, 0x00, mask, brake ? 0x01 : 0x00]);
   }
 
   async function clearEncoders(mask = MOTOR_MASK_ALL) {
     if (!writer) return;
-    await sendCommand([OP_OUTPUT_CLR_COUNT, 0x00, mask]);
-    if (mask & PORT_A) { realAngles.A = 0; targetPan = 0; }
-    if (mask & PORT_B) { realAngles.B = 0; targetTilt = 0; }
-    if (mask & PORT_C) { realAngles.C = 0; }
-    updateTelemetryUI();
+    await writeCommand([OP_OUTPUT_CLR_COUNT, 0x00, mask]);
+    if (mask & PORT_A) { pos.A = 0; targetPan = 0; }
+    if (mask & PORT_B) { pos.B = 0; targetTilt = 0; }
+    if (mask & PORT_C) { pos.C = 0; }
+    updateUI();
   }
 
   async function moveMotorStep(portMask, deltaDegrees, speedPct, rampDownDeg = 0) {
@@ -371,7 +398,7 @@
     const decel = Math.min(rampDownDeg, Math.floor(totalDeg * 0.35));
     const constDeg = totalDeg - decel;
 
-    await sendCommand([
+    await writeCommand([
       OP_OUTPUT_STEP_SPEED,
       0x00,
       portMask,
@@ -383,61 +410,9 @@
     ]);
   }
 
-  async function startReadingLoop() {
-    if (!port || !port.readable) return;
-    reader = port.readable.getReader();
-    readBuffer = new Uint8Array(0);
-
-    try {
-      while (connected) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (value) {
-          const next = new Uint8Array(readBuffer.length + value.length);
-          next.set(readBuffer);
-          next.set(value, readBuffer.length);
-          readBuffer = next;
-          parseIncomingPackets();
-        }
-      }
-    } catch (e) {
-      if (connected) console.warn('Потік читання зупинено:', e);
-    } finally {
-      if (reader) { try { reader.releaseLock(); } catch {} reader = null; }
-    }
-  }
-
-  function parseIncomingPackets() {
-    while (readBuffer.length >= 2) {
-      const len = readBuffer[0] | (readBuffer[1] << 8);
-      if (readBuffer.length < len + 2) break;
-      const packet = readBuffer.slice(2, len + 2);
-      readBuffer = readBuffer.slice(len + 2);
-
-      if (packet.length >= 15 && packet[2] === 0x02) {
-        const view = new DataView(packet.buffer, packet.byteOffset + 3, 12);
-        realAngles.A = view.getInt32(0, true);
-        realAngles.B = view.getInt32(4, true);
-        realAngles.C = view.getInt32(8, true);
-        updateTelemetryUI();
-      }
-    }
-  }
-
-  async function pollEncoders() {
-    if (!connected || !writer) return;
-    try {
-      await sendCommand([
-        OP_OUTPUT_GET_COUNT, 0x00, 0x00, 0x60,
-        OP_OUTPUT_GET_COUNT, 0x00, 0x01, 0x64,
-        OP_OUTPUT_GET_COUNT, 0x00, 0x02, 0x68
-      ], 12, true);
-    } catch {}
-  }
-
-  // Only moves A/B when cursor is actively guiding and outside DEADBAND_DEG
+  // --- AIMING LOOP (A & B) ---
   async function pump() {
-    if (!mouseEnabled || !writer || pumpBusy || !cursorMoving) return;
+    if (!mouseEnabled || !writer || pumpBusy) return;
     pumpBusy = true;
     try {
       const maxSpeed = Number($('speed').value) || 100;
@@ -449,41 +424,56 @@
       const clampedA = clamp(targetPan, Math.min(minA, maxA), Math.max(minA, maxA));
       const clampedB = clamp(targetTilt, Math.min(minB, maxB), Math.max(minB, maxB));
 
-      const diffA = clampedA - realAngles.A;
-      const diffB = clampedB - realAngles.B;
+      const diffA = clampedA - pos.A;
+      const diffB = clampedB - pos.B;
       const absA = Math.abs(diffA);
       const absB = Math.abs(diffB);
 
       let spdA = 0;
       let spdB = 0;
 
-      if (absA > DEADBAND_DEG) {
-        const stepA = Math.sign(diffA) * Math.min(16, Math.round(absA));
-        spdA = clamp(Math.round(absA * 4), 15, maxSpeed);
+      if (absA >= 1) {
+        const stepA = Math.sign(diffA) * Math.min(18, Math.round(absA));
+        spdA = clamp(Math.round(absA * 5), 15, maxSpeed);
         await moveMotorStep(PORT_A, stepA, spdA, 2);
+        pos.A += stepA;
       }
 
-      if (absB > DEADBAND_DEG) {
-        const stepB = Math.sign(diffB) * Math.min(16, Math.round(absB));
-        spdB = clamp(Math.round(absB * 4), 15, maxSpeed);
+      if (absB >= 1) {
+        const stepB = Math.sign(diffB) * Math.min(18, Math.round(absB));
+        spdB = clamp(Math.round(absB * 5), 15, maxSpeed);
         await moveMotorStep(PORT_B, stepB, spdB, 2);
+        pos.B += stepB;
       }
 
-      $('spdAVal').textContent = `${spdA}%`;
-      $('spdBVal').textContent = `${spdB}%`;
+      updateUI(spdA, spdB);
     } catch (e) {
       console.error(e);
+      await emergencyStop('Помилка зв’язку — STOP');
     } finally {
       pumpBusy = false;
     }
   }
 
+  function startPump() {
+    if (pumpTimer) clearInterval(pumpTimer);
+    pumpTimer = setInterval(() => { void pump(); }, 40);
+  }
+
+  function stopPump() {
+    if (pumpTimer) clearInterval(pumpTimer);
+    pumpTimer = null;
+  }
+
+  // --- FIRING LOGIC (MOTOR C) ---
   async function prepareStartAngle() {
     if (!connected || isFiring) return;
     const startDeg = Number($('cStartDeg').value) || 0;
-    const diff = startDeg - realAngles.C;
-    if (Math.abs(diff) >= 2) {
-      await moveMotorStep(PORT_C, diff, 50, 20);
+    const diff = startDeg - pos.C;
+    if (Math.abs(diff) >= 1) {
+      await moveMotorStep(PORT_C, diff, 55, 15);
+      pos.C = startDeg;
+      updateUI();
     }
   }
 
@@ -499,16 +489,20 @@
       const dir = Number($('cDir').value) || 1;
       const firePower = Number($('cSpeed').value) || 100;
 
-      const prepDiff = startDeg - realAngles.C;
-      if (Math.abs(prepDiff) >= 3) {
-        await moveMotorStep(PORT_C, prepDiff, 60, 20);
-        await new Promise(r => setTimeout(r, Math.max(120, Math.abs(prepDiff) * 2.5)));
+      const prepDiff = startDeg - pos.C;
+      if (Math.abs(prepDiff) >= 1) {
+        await moveMotorStep(PORT_C, prepDiff, 65, 15);
+        pos.C = startDeg;
+        updateUI();
+        await new Promise(r => setTimeout(r, Math.max(100, Math.abs(prepDiff) * 2)));
       }
 
       const delta = turnDeg * dir;
       await moveMotorStep(PORT_C, delta, firePower, 65);
+      pos.C += delta;
+      updateUI();
 
-      const estTimeMs = Math.max(300, (turnDeg / (firePower * 8)) * 1000 + 180);
+      const estTimeMs = Math.max(300, (turnDeg / (firePower * 8)) * 1000 + 160);
       await new Promise(r => setTimeout(r, estTimeMs));
     } catch (e) {
       console.error('Помилка пострілу:', e);
@@ -519,13 +513,16 @@
     }
   }
 
-  function updateTelemetryUI() {
-    $('realA').textContent = `${Math.round(realAngles.A)}°`;
-    $('realB').textContent = `${Math.round(realAngles.B)}°`;
-    $('realC').textContent = `${Math.round(realAngles.C)}°`;
-    $('realCTurns').textContent = `${(realAngles.C / 360).toFixed(2)} об.`;
+  // --- UI ---
+  function updateUI(spdA = 0, spdB = 0) {
+    $('posA').textContent = `${Math.round(pos.A)}°`;
+    $('posB').textContent = `${Math.round(pos.B)}°`;
+    $('posC').textContent = `${Math.round(pos.C)}°`;
+    $('posCTurns').textContent = `${(pos.C / 360).toFixed(2)} об.`;
     $('targetAVal').textContent = `${Math.round(targetPan)}°`;
     $('targetBVal').textContent = `${Math.round(targetTilt)}°`;
+    $('spdAVal').textContent = `${spdA}%`;
+    $('spdBVal').textContent = `${spdB}%`;
   }
 
   function setStatus(text, on = false) {
@@ -545,7 +542,7 @@
     $('zeroABtn').disabled = dis;
     $('zeroBBtn').disabled = dis;
     $('zeroCBtn').disabled = dis;
-    document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis);
+    document.querySelectorAll('[data-grab], [data-nudge]').forEach(b => b.disabled = dis);
 
     enableBtn.textContent = mouseEnabled ? 'Мишка активна' : 'Увімкнути мишку';
     enableBtn.classList.toggle('primary', mouseEnabled);
@@ -555,7 +552,6 @@
       : 'Підключи EV3 та увімкни керування мишкою';
   }
 
-  // Maps cursor X/Y directly to min..max angle range so right = right, left = left
   function handleMouseMove(event) {
     const rect = stage.getBoundingClientRect();
     const px = clamp(event.clientX - rect.left, 0, rect.width);
@@ -576,26 +572,16 @@
 
     targetPan = minA + nx * (maxA - minA);
     targetTilt = minB + ny * (maxB - minB);
-
-    cursorMoving = true;
-    if (cursorIdleTimer) clearTimeout(cursorIdleTimer);
-    cursorIdleTimer = setTimeout(() => {
-      cursorMoving = false;
-      $('spdAVal').textContent = '0%';
-      $('spdBVal').textContent = '0%';
-    }, 120);
-
-    updateTelemetryUI();
+    updateUI();
   }
 
   async function emergencyStop(message = 'Зупинено') {
     mouseEnabled = false;
-    cursorMoving = false;
-    if (cursorIdleTimer) { clearTimeout(cursorIdleTimer); cursorIdleTimer = null; }
-    if (pumpTimer) { clearInterval(pumpTimer); pumpTimer = null; }
+    stopPump();
+    targetPan = pos.A;
+    targetTilt = pos.B;
     try { await stopMotors(MOTOR_MASK_ALL, 0); } catch {}
-    $('spdAVal').textContent = '0%';
-    $('spdBVal').textContent = '0%';
+    updateUI(0, 0);
     setStatus(message, connected);
     setButtons();
   }
@@ -612,17 +598,13 @@
       writer = port.writable.getWriter();
       connected = true;
       mouseEnabled = false;
-      cursorMoving = false;
 
-      void startReadingLoop();
       await stopMotors(MOTOR_MASK_ALL, 0);
       await clearEncoders(MOTOR_MASK_ALL);
 
-      if (pollTimer) clearInterval(pollTimer);
-      pollTimer = setInterval(() => { void pollEncoders(); }, 100);
-
       setStatus('EV3 підключено', true);
       setButtons();
+      updateUI(0, 0);
     } catch (error) {
       console.error(error);
       setStatus('Помилка підключення');
@@ -634,8 +616,6 @@
   async function disconnect() {
     await emergencyStop('EV3 від’єднано');
     connected = false;
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    if (reader) { try { await reader.cancel(); } catch {} reader = null; }
     if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
     if (port) { try { await port.close(); } catch {} port = null; }
     setStatus('Не підключено');
@@ -656,15 +636,12 @@
   enableBtn.addEventListener('click', () => {
     if (!connected) return;
     mouseEnabled = !mouseEnabled;
-    cursorMoving = false;
     if (mouseEnabled) {
-      // Sync targets with current motor positions on activation so nothing jumps randomly
-      targetPan = realAngles.A;
-      targetTilt = realAngles.B;
-      updateTelemetryUI();
+      targetPan = pos.A;
+      targetTilt = pos.B;
+      updateUI();
       setStatus('Керування мишкою активне', true);
-      if (pumpTimer) clearInterval(pumpTimer);
-      pumpTimer = setInterval(() => { void pump(); }, 45);
+      startPump();
     } else {
       void emergencyStop('Мишку вимкнено');
     }
@@ -676,10 +653,13 @@
     targetTilt = 0;
     reticle.style.left = '50%';
     reticle.style.top = '50%';
-    updateTelemetryUI();
-    if (connected) {
-      void moveMotorStep(PORT_A, -realAngles.A, 50, 10);
-      void moveMotorStep(PORT_B, -realAngles.B, 50, 10);
+    updateUI();
+    if (!mouseEnabled && connected) {
+      void moveMotorStep(PORT_A, -pos.A, 50, 10);
+      void moveMotorStep(PORT_B, -pos.B, 50, 10);
+      pos.A = 0;
+      pos.B = 0;
+      updateUI();
     }
   });
 
