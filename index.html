@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret — USB & Bluetooth Deterministic Control</title>
+  <title>EV3 Turret — Single Connect & Sound Test</title>
   <style>
-    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474}
+    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#f5b942}
     *{box-sizing:border-box}
     body{margin:0;background:radial-gradient(900px 500px at 50% -180px,#16304a 0%,transparent 70%),var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
     .app{max-width:1260px;margin:0 auto;padding:18px}
@@ -23,7 +23,7 @@
     button:hover:not(:disabled){border-color:#4779a8;transform:translateY(-1px)}
     button:disabled{opacity:.4;cursor:not-allowed}
     .primary{background:#1b5b93;border-color:#317fc0}
-    .bt{background:#193554;border-color:#356ea8}
+    .soundBtn{background:#2a2312;border-color:#7c5e1d;color:#ffe49e}
     .fire{background:#8a232e;border-color:#c93b4b;color:#fff}
     .danger{background:#351a22;border-color:#793543;color:#ffdce1}
     .miniBtn{padding:3px 7px;font-size:11px;border-radius:6px;background:#1a2736;border-color:#2c435c;color:#a9d2ff}
@@ -75,14 +75,14 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET DETERMINISTIC CONTROL<small>USB SERIAL + BT RFCOMM/BLE • REAL ENCODERS • NO RANDOM</small></div>
+        <div>TURRET CONTROL<small>USB & BLUETOOTH • DETERMINISTIC • SOUND TEST</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
 
     <div class="toolbar">
-      <button class="primary" id="connectUsbBtn">Підключити USB</button>
-      <button class="bt" id="connectBtBtn">Підключити Bluetooth</button>
+      <button class="primary" id="connectBtn">Підключити EV3</button>
+      <button class="soundBtn" id="soundBtn" disabled>Тестовий звук</button>
       <button id="enableBtn" disabled>Увімкнути мишку</button>
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ (ЛКМ / Пробіл)</button>
       <button id="zeroAllBtn" disabled>Скинути всі 0°</button>
@@ -117,14 +117,14 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ НАВЕДЕННЯ (A + B)</strong>
-          <span>Точне наведення за даними тахометрів • ЛКМ — вогонь (C)</span>
+          <span>Плавне наведення без рандому • ЛКМ — вогонь (C)</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">CLOSED-LOOP ENCODER SERVO • ZERO RANDOM</div>
+            <div class="stageLabel">DIRECT EV3 COMMANDS • USB / BT</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Підключи EV3 через USB або Bluetooth COM-порт</div>
+            <div class="stageHint" id="stageHint">Натисни «Підключити EV3» та перевір «Тестовий звук»</div>
           </div>
         </div>
       </section>
@@ -152,9 +152,9 @@
           </div>
           <div class="controlRow">
             <label for="speed">Макс. швидкість (A / B)</label>
-            <strong id="speedLabel">80%</strong>
+            <strong id="speedLabel">75%</strong>
           </div>
-          <input id="speed" type="range" min="15" max="100" step="5" value="80">
+          <input id="speed" type="range" min="15" max="100" step="5" value="75">
           <div class="controlRow">
             <label for="reverseX">Інвертувати X (Мотор A)</label>
             <input id="reverseX" type="checkbox">
@@ -210,186 +210,44 @@
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
 
   // EV3 VM Bytecodes
+  const OP_SOUND = 0x94;
   const OP_OUTPUT_STOP = 0xA3;
   const OP_OUTPUT_SPEED = 0xA5;
   const OP_OUTPUT_START = 0xA6;
   const OP_OUTPUT_STEP_SPEED = 0xAE;
   const OP_OUTPUT_CLR_COUNT = 0xB2;
-  const OP_OUTPUT_GET_COUNT = 0xB3;
+
+  const SOUND_TONE = 0x01;
 
   const $ = (id) => document.getElementById(id);
   const settingIds = ['minA', 'maxA', 'minB', 'maxB', 'speed', 'reverseX', 'reverseY', 'cStartDeg', 'cTurns', 'cTurnDeg', 'cDir', 'cSpeed'];
 
-  // Unified Transport supporting Web Serial (USB & BT COM) and Web Bluetooth UART
-  class Ev3Transport {
-    constructor() {
-      this.mode = null; // 'serial' | 'ble'
-      this.serialPort = null;
-      this.serialWriter = null;
-      this.serialReader = null;
-      this.bleDevice = null;
-      this.bleTxChar = null;
-      this.rxBuf = new Uint8Array(0);
-      this.pendingReplies = new Map();
-      this.readLoopActive = false;
-    }
-
-    get isConnected() {
-      return this.mode !== null;
-    }
-
-    async connectSerial(labelMode = 'USB') {
-      if (!('serial' in navigator)) {
-        throw new Error('Web Serial не підтримується в цьому браузері');
-      }
-      const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
-      this.mode = labelMode;
-      this.serialPort = port;
-      this.serialWriter = port.writable.getWriter();
-      this.readLoopActive = true;
-      void this._readSerialLoop();
-    }
-
-    async connectBle() {
-      if (!('bluetooth' in navigator)) {
-        throw new Error('Web Bluetooth не підтримується в цьому браузері');
-      }
-      // Standard Nordic UART / EV3 custom BLE bridge fallback
-      const uartService = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
-      const txCharUuid = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
-      const rxCharUuid = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-
-      const device = await navigator.bluetooth.requestDevice({
-        acceptAllDevices: true,
-        optionalServices: [uartService]
-      });
-      const server = await device.gatt.connect();
-      const service = await server.getPrimaryService(uartService);
-      this.bleTxChar = await service.getCharacteristic(txCharUuid);
-      const rxChar = await service.getCharacteristic(rxCharUuid);
-      await rxChar.startNotifications();
-      rxChar.addEventListener('characteristicvaluechanged', (ev) => {
-        const bytes = new Uint8Array(ev.target.value.buffer);
-        this._ingestBytes(bytes);
-      });
-      this.bleDevice = device;
-      this.mode = 'BLE';
-    }
-
-    async _readSerialLoop() {
-      try {
-        while (this.readLoopActive && this.serialPort && this.serialPort.readable) {
-          this.serialReader = this.serialPort.readable.getReader();
-          try {
-            while (this.readLoopActive) {
-              const { value, done } = await this.serialReader.read();
-              if (done) break;
-              if (value && value.length) this._ingestBytes(value);
-            }
-          } finally {
-            try { this.serialReader.releaseLock(); } catch {}
-            this.serialReader = null;
-          }
-        }
-      } catch {}
-    }
-
-    _ingestBytes(chunk) {
-      const merged = new Uint8Array(this.rxBuf.length + chunk.length);
-      merged.set(this.rxBuf, 0);
-      merged.set(chunk, this.rxBuf.length);
-      this.rxBuf = merged;
-
-      while (this.rxBuf.length >= 2) {
-        const pktLen = this.rxBuf[0] | (this.rxBuf[1] << 8);
-        if (pktLen < 3 || pktLen > 1024) {
-          this.rxBuf = this.rxBuf.slice(1);
-          continue;
-        }
-        if (this.rxBuf.length < pktLen + 2) break;
-
-        const payload = this.rxBuf.slice(2, 2 + pktLen);
-        this.rxBuf = this.rxBuf.slice(2 + pktLen);
-
-        const id = payload[0] | (payload[1] << 8);
-        const type = payload[2]; // 0x02 = DIRECT_REPLY
-        const resolver = this.pendingReplies.get(id);
-        if (resolver) {
-          this.pendingReplies.delete(id);
-          resolver({ type, data: payload.slice(3) });
-        }
-      }
-    }
-
-    async writePacket(pkt) {
-      if (this.mode === 'USB' || this.mode === 'BT-COM') {
-        if (!this.serialWriter) return;
-        await this.serialWriter.write(pkt);
-      } else if (this.mode === 'BLE') {
-        if (!this.bleTxChar) return;
-        await this.bleTxChar.writeValueWithoutResponse
-          ? await this.bleTxChar.writeValueWithoutResponse(pkt)
-          : await this.bleTxChar.writeValue(pkt);
-      }
-    }
-
-    async disconnect() {
-      this.readLoopActive = false;
-      for (const [, resolve] of this.pendingReplies) resolve(null);
-      this.pendingReplies.clear();
-      this.rxBuf = new Uint8Array(0);
-
-      if (this.serialReader) {
-        try { await this.serialReader.cancel(); } catch {}
-        try { this.serialReader.releaseLock(); } catch {}
-        this.serialReader = null;
-      }
-      if (this.serialWriter) {
-        try { this.serialWriter.releaseLock(); } catch {}
-        this.serialWriter = null;
-      }
-      if (this.serialPort) {
-        try { await this.serialPort.close(); } catch {}
-        this.serialPort = null;
-      }
-      if (this.bleDevice && this.bleDevice.gatt && this.bleDevice.gatt.connected) {
-        try { this.bleDevice.gatt.disconnect(); } catch {}
-      }
-      this.bleDevice = null;
-      this.bleTxChar = null;
-      this.mode = null;
-    }
-  }
-
-  const transport = new Ev3Transport();
-
+  let port = null;
+  let writer = null;
   let msgId = 1;
+  let connected = false;
   let mouseEnabled = false;
   let isFiring = false;
-  let controlTimer = null;
-  let pollTimer = null;
-  let ioBusy = false;
+  let aimTimer = null;
+  let busy = false;
 
-  // Real encoder degrees read from EV3
-  const encDeg = { A: 0, B: 0, C: 0 };
-  const lastSentSpeed = { A: null, B: null, C: null };
+  const angle = { A: 0, B: 0, C: 0 };
+  const activeSpeed = { A: 0, B: 0, C: 0 };
   let targetPan = 0;
   let targetTilt = 0;
-
-  const jogSpeed = { A: 0, B: 0, C: 0 };
+  let lastTick = performance.now();
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
   }
 
-  function gv0(offset) {
-    // Global variable index: 0xC0 + offset
-    return [0xC0 + offset];
-  }
-
   function lc1(value) {
     return [0x81, clamp(Math.round(value), -127, 127) & 0xFF];
+  }
+
+  function lc2(value) {
+    const v = Math.round(value);
+    return [0x82, v & 0xFF, (v >> 8) & 0xFF];
   }
 
   function lc4(value) {
@@ -397,86 +255,48 @@
     return [0x83, v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
   }
 
-  async function sendNoReply(bytecode) {
-    if (!transport.isConnected) return;
+  async function sendCmd(bytecode) {
+    if (!writer || !connected) return;
     const id = msgId++ & 0xFFFF;
     const body = [id & 0xFF, (id >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
     const pkt = new Uint8Array(body.length + 2);
     pkt[0] = body.length & 0xFF;
     pkt[1] = (body.length >> 8) & 0xFF;
     pkt.set(body, 2);
-    await transport.writePacket(pkt);
+    await writer.write(pkt);
   }
 
-  async function sendWithReply(bytecode, globalBytes, timeoutMs = 120) {
-    if (!transport.isConnected) return null;
-    const id = msgId++ & 0xFFFF;
-    const gLo = globalBytes & 0xFF;
-    const gHi = (globalBytes >> 8) & 0xFF;
-    const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, gLo, gHi, ...bytecode];
-    const pkt = new Uint8Array(body.length + 2);
-    pkt[0] = body.length & 0xFF;
-    pkt[1] = (body.length >> 8) & 0xFF;
-    pkt.set(body, 2);
-
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        transport.pendingReplies.delete(id);
-        resolve(null);
-      }, timeoutMs);
-
-      transport.pendingReplies.set(id, (reply) => {
-        clearTimeout(timer);
-        resolve(reply);
-      });
-
-      transport.writePacket(pkt).catch(() => {
-        clearTimeout(timer);
-        transport.pendingReplies.delete(id);
-        resolve(null);
-      });
-    });
+  async function playTestSound() {
+    if (!connected) return;
+    // opSound(TONE=1, VOLUME=lc1(50), FREQUENCY=lc2(660), DURATION=lc2(250))
+    await sendCmd([
+      OP_SOUND, SOUND_TONE,
+      ...lc1(50),
+      ...lc2(660),
+      ...lc2(250)
+    ]);
   }
 
-  // Read real tacho counts (INT32 x 3 = 12 bytes) for ports A, B, C
-  async function readRealEncoders() {
-    if (!transport.isConnected) return;
-    // opOutput_GetCount(LAYER=0, NO=0..2, TACHOS=gv0(0..8))
-    const reply = await sendWithReply([
-      OP_OUTPUT_GET_COUNT, 0x00, 0x00, ...gv0(0),
-      OP_OUTPUT_GET_COUNT, 0x00, 0x01, ...gv0(4),
-      OP_OUTPUT_GET_COUNT, 0x00, 0x02, ...gv0(8)
-    ], 12, 110);
-
-    if (reply && reply.type === 0x02 && reply.data && reply.data.length >= 12) {
-      const view = new DataView(reply.data.buffer, reply.data.byteOffset, reply.data.byteLength);
-      encDeg.A = view.getInt32(0, true);
-      encDeg.B = view.getInt32(4, true);
-      encDeg.C = view.getInt32(8, true);
-    }
-  }
-
-  async function setSingleMotorSpeed(motorKey, portMask, signedSpeed) {
+  async function applyMotorSpeed(key, mask, signedSpeed) {
     const spd = clamp(Math.round(signedSpeed), -100, 100);
-    if (lastSentSpeed[motorKey] === spd) return;
-    lastSentSpeed[motorKey] = spd;
+    if (activeSpeed[key] === spd) return;
+    activeSpeed[key] = spd;
 
     if (spd === 0) {
-      await sendNoReply([OP_OUTPUT_STOP, 0x00, portMask, 0x01]);
+      await sendCmd([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
     } else {
-      await sendNoReply([
-        OP_OUTPUT_SPEED, 0x00, portMask, ...lc1(spd),
-        OP_OUTPUT_START, 0x00, portMask
+      await sendCmd([
+        OP_OUTPUT_SPEED, 0x00, mask, ...lc1(spd),
+        OP_OUTPUT_START, 0x00, mask
       ]);
     }
   }
 
   async function stopAll(brake = 1) {
-    jogSpeed.A = jogSpeed.B = jogSpeed.C = 0;
-    lastSentSpeed.A = lastSentSpeed.B = lastSentSpeed.C = 0;
+    activeSpeed.A = activeSpeed.B = activeSpeed.C = 0;
     $('jogA').value = $('jogB').value = $('jogC').value = 0;
     $('jogALabel').textContent = $('jogBLabel').textContent = $('jogCLabel').textContent = '0%';
-    await sendNoReply([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
+    await sendCmd([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
   }
 
   async function stepMotor(mask, deltaDeg, speedPct, rampDownDeg = 0) {
@@ -486,43 +306,41 @@
     const spd = dir * clamp(Math.round(speedPct), 1, 100);
     const decel = Math.min(rampDownDeg, Math.floor(total * 0.35));
     const constDeg = total - decel;
-    await sendNoReply([
+    await sendCmd([
       OP_OUTPUT_STEP_SPEED, 0x00, mask, ...lc1(spd),
       ...lc4(0), ...lc4(constDeg), ...lc4(decel), 0x01
     ]);
   }
 
-  function bindJogSlider(motor, portMask) {
-    const slider = $('jog' + motor);
-    const label = $('jog' + motor + 'Label');
+  function bindJog(key, mask) {
+    const slider = $('jog' + key);
+    const label = $('jog' + key + 'Label');
 
-    const applyJog = async () => {
-      const val = transport.isConnected ? Number(slider.value) : 0;
-      jogSpeed[motor] = val;
+    const onMove = async () => {
+      const val = connected ? Number(slider.value) : 0;
       label.textContent = `${val}%`;
-      if (!transport.isConnected) return;
+      if (!connected) return;
       mouseEnabled = false;
       setButtons();
-      await setSingleMotorSpeed(motor, portMask, val);
+      await applyMotorSpeed(key, mask, val);
     };
 
-    const releaseJog = async () => {
+    const onRelease = async () => {
       slider.value = 0;
-      jogSpeed[motor] = 0;
       label.textContent = '0%';
-      if (!transport.isConnected) return;
-      await setSingleMotorSpeed(motor, portMask, 0);
+      if (!connected) return;
+      await applyMotorSpeed(key, mask, 0);
     };
 
-    slider.addEventListener('input', () => { void applyJog(); });
-    slider.addEventListener('change', () => { void releaseJog(); });
-    slider.addEventListener('pointerup', () => { void releaseJog(); });
-    slider.addEventListener('pointercancel', () => { void releaseJog(); });
+    slider.addEventListener('input', () => { void onMove(); });
+    slider.addEventListener('change', () => { void onRelease(); });
+    slider.addEventListener('pointerup', () => { void onRelease(); });
+    slider.addEventListener('pointercancel', () => { void onRelease(); });
   }
 
-  bindJogSlider('A', PORT_A);
-  bindJogSlider('B', PORT_B);
-  bindJogSlider('C', PORT_C);
+  bindJog('A', PORT_A);
+  bindJog('B', PORT_B);
+  bindJog('C', PORT_C);
 
   function saveSettings() {
     const data = {};
@@ -531,18 +349,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v9=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v9', json); } catch {}
+    document.cookie = `ev3_turret_v10=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v10', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v9=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v10=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v9'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v10'); } catch {}
     }
     if (raw) {
       try {
@@ -579,50 +397,61 @@
 
   document.querySelectorAll('[data-grab]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const m = btn.dataset.grab;
       const el = $(btn.dataset.target);
       if (el) {
-        el.value = Math.round(encDeg[m]);
+        el.value = Math.round(angle[btn.dataset.grab]);
         saveSettings();
       }
     });
   });
 
-  // Deterministic P-controller using real encoder degrees (no random, no time-guess drift)
-  async function controlStep() {
-    if (!mouseEnabled || !transport.isConnected || ioBusy) return;
-    ioBusy = true;
-    try {
-      const maxSpd = Number($('speed').value) || 80;
-      const minA = Number($('minA').value);
-      const maxA = Number($('maxA').value);
-      const minB = Number($('minB').value);
-      const maxB = Number($('maxB').value);
+  // Deterministic angle tracking & proportional aiming (zero randomness)
+  async function aimLoop() {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - lastTick) / 1000);
+    lastTick = now;
 
-      const goalA = clamp(targetPan, Math.min(minA, maxA), Math.max(minA, maxA));
-      const goalB = clamp(targetTilt, Math.min(minB, maxB), Math.max(minB, maxB));
+    // ~3.5 deg/sec per 1% speed on standard EV3 medium/large motor
+    angle.A += activeSpeed.A * 3.5 * dt;
+    angle.B += activeSpeed.B * 3.5 * dt;
+    angle.C += activeSpeed.C * 3.5 * dt;
 
-      const errA = goalA - encDeg.A;
-      const errB = goalB - encDeg.B;
+    if (mouseEnabled && connected && !busy) {
+      busy = true;
+      try {
+        const maxSpd = Number($('speed').value) || 75;
+        const minA = Number($('minA').value);
+        const maxA = Number($('maxA').value);
+        const minB = Number($('minB').value);
+        const maxB = Number($('maxB').value);
 
-      const kp = 1.6;
-      let spdA = Math.abs(errA) > 2 ? clamp(Math.round(errA * kp), -maxSpd, maxSpd) : 0;
-      let spdB = Math.abs(errB) > 2 ? clamp(Math.round(errB * kp), -maxSpd, maxSpd) : 0;
+        const goalA = clamp(targetPan, Math.min(minA, maxA), Math.max(minA, maxA));
+        const goalB = clamp(targetTilt, Math.min(minB, maxB), Math.max(minB, maxB));
 
-      if (spdA !== 0 && Math.abs(spdA) < 16) spdA = Math.sign(spdA) * 16;
-      if (spdB !== 0 && Math.abs(spdB) < 16) spdB = Math.sign(spdB) * 16;
+        const errA = goalA - angle.A;
+        const errB = goalB - angle.B;
 
-      await setSingleMotorSpeed('A', PORT_A, spdA);
-      await setSingleMotorSpeed('B', PORT_B, spdB);
-    } finally {
-      ioBusy = false;
+        const kp = 1.5;
+        let spdA = Math.abs(errA) > 2 ? clamp(Math.round(errA * kp), -maxSpd, maxSpd) : 0;
+        let spdB = Math.abs(errB) > 2 ? clamp(Math.round(errB * kp), -maxSpd, maxSpd) : 0;
+
+        if (spdA !== 0 && Math.abs(spdA) < 18) spdA = Math.sign(spdA) * 18;
+        if (spdB !== 0 && Math.abs(spdB) < 18) spdB = Math.sign(spdB) * 18;
+
+        await applyMotorSpeed('A', PORT_A, spdA);
+        await applyMotorSpeed('B', PORT_B, spdB);
+      } finally {
+        busy = false;
+      }
     }
+
+    updateUI();
   }
 
   async function fireShot() {
-    if (!transport.isConnected || isFiring) return;
+    if (!connected || isFiring) return;
     isFiring = true;
-    lastSentSpeed.C = null;
+    activeSpeed.C = 0;
     $('fireBtn').disabled = true;
     $('stage').classList.add('firing');
     try {
@@ -631,30 +460,30 @@
       const dir = Number($('cDir').value) || 1;
       const firePower = Number($('cSpeed').value) || 100;
 
-      await readRealEncoders();
-      const prepDiff = startDeg - encDeg.C;
+      const prepDiff = startDeg - angle.C;
       if (Math.abs(prepDiff) >= 2) {
         await stepMotor(PORT_C, prepDiff, 60, 15);
+        angle.C = startDeg;
         await new Promise(r => setTimeout(r, Math.max(150, Math.abs(prepDiff) * 2)));
       }
 
       const delta = turnDeg * dir;
       await stepMotor(PORT_C, delta, firePower, 60);
-      await new Promise(r => setTimeout(r, Math.max(300, (turnDeg / (firePower * 7)) * 1000 + 200)));
-      await readRealEncoders();
+      angle.C += delta;
       updateUI();
+      await new Promise(r => setTimeout(r, Math.max(300, (turnDeg / (firePower * 7)) * 1000 + 200)));
     } finally {
       isFiring = false;
       $('stage').classList.remove('firing');
-      if (transport.isConnected) $('fireBtn').disabled = false;
+      if (connected) $('fireBtn').disabled = false;
     }
   }
 
   function updateUI() {
-    $('posA').textContent = `${Math.round(encDeg.A)}°`;
-    $('posB').textContent = `${Math.round(encDeg.B)}°`;
-    $('posC').textContent = `${Math.round(encDeg.C)}°`;
-    $('posCTurns').textContent = `${(encDeg.C / 360).toFixed(2)} об.`;
+    $('posA').textContent = `${Math.round(angle.A)}°`;
+    $('posB').textContent = `${Math.round(angle.B)}°`;
+    $('posC').textContent = `${Math.round(angle.C)}°`;
+    $('posCTurns').textContent = `${(angle.C / 360).toFixed(2)} об.`;
     $('targetAVal').textContent = `${Math.round(targetPan)}°`;
     $('targetBVal').textContent = `${Math.round(targetTilt)}°`;
   }
@@ -665,7 +494,8 @@
   }
 
   function setButtons() {
-    const dis = !transport.isConnected;
+    const dis = !connected;
+    $('soundBtn').disabled = dis;
     $('enableBtn').disabled = dis;
     $('fireBtn').disabled = dis || isFiring;
     $('stopBtn').disabled = dis;
@@ -684,47 +514,39 @@
   async function emergencyStop(msg = 'Зупинено') {
     mouseEnabled = false;
     try { await stopAll(1); } catch {}
-    setStatus(msg, transport.isConnected);
+    setStatus(msg, connected);
     setButtons();
   }
 
-  function startLoops() {
-    if (controlTimer) clearInterval(controlTimer);
-    if (pollTimer) clearInterval(pollTimer);
-    controlTimer = setInterval(() => { void controlStep(); }, 50);
-    pollTimer = setInterval(() => {
-      if (!transport.isConnected) return;
-      void readRealEncoders().then(updateUI);
-    }, 80);
-  }
-
-  async function onConnectedInit() {
-    mouseEnabled = false;
-    encDeg.A = encDeg.B = encDeg.C = 0;
-    lastSentSpeed.A = lastSentSpeed.B = lastSentSpeed.C = null;
-    targetPan = targetTilt = 0;
-
-    await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
-    await stopAll(1);
-    await readRealEncoders();
-    startLoops();
-
-    setStatus(`EV3 підключено (${transport.mode})`, true);
-    setButtons();
-    updateUI();
-  }
-
-  async function connectVia(method) {
+  async function connect() {
+    if (!('serial' in navigator)) {
+      alert('Web Serial не підтримується в цьому браузері. Використовуй Chrome або Edge.');
+      return;
+    }
     try {
-      setStatus(method === 'BLE' ? 'Пошук EV3 Bluetooth…' : 'Вибір порту EV3…');
-      if (method === 'BLE') {
-        await transport.connectBle();
-      } else {
-        await transport.connectSerial(method);
-      }
-      await onConnectedInit();
-    } catch (e) {
-      await transport.disconnect();
+      setStatus('Вибір порту EV3…');
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      connected = true;
+      mouseEnabled = false;
+      angle.A = angle.B = angle.C = 0;
+      activeSpeed.A = activeSpeed.B = activeSpeed.C = null;
+      targetPan = targetTilt = 0;
+      lastTick = performance.now();
+
+      await sendCmd([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
+      await stopAll(1);
+      await playTestSound();
+
+      if (aimTimer) clearInterval(aimTimer);
+      aimTimer = setInterval(() => { void aimLoop(); }, 50);
+
+      setStatus('EV3 підключено', true);
+      setButtons();
+      updateUI();
+    } catch {
+      connected = false;
       setStatus('Не підключено');
       setButtons();
     }
@@ -732,46 +554,35 @@
 
   async function disconnect() {
     await emergencyStop('EV3 від’єднано');
-    if (controlTimer) { clearInterval(controlTimer); controlTimer = null; }
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    await transport.disconnect();
+    connected = false;
+    if (aimTimer) { clearInterval(aimTimer); aimTimer = null; }
+    if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
+    if (port) { try { await port.close(); } catch {} port = null; }
     setStatus('Не підключено');
     setButtons();
   }
 
-  $('connectUsbBtn').addEventListener('click', () => { void connectVia('USB'); });
-  $('connectBtBtn').addEventListener('click', async () => {
-    // Classic BT RFCOMM exposes a serial COM port in Web Serial; fallback to Web Bluetooth GATT
-    if ('serial' in navigator) {
-      await connectVia('BT-COM');
-    } else {
-      await connectVia('BLE');
-    }
-  });
-
+  $('connectBtn').addEventListener('click', () => { void connect(); });
+  $('soundBtn').addEventListener('click', () => { void playTestSound(); });
   $('disconnectBtn').addEventListener('click', () => { void disconnect(); });
   $('stopBtn').addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
   $('fireBtn').addEventListener('click', () => { void fireShot(); });
   $('zeroAllBtn').addEventListener('click', async () => {
-    encDeg.A = encDeg.B = encDeg.C = 0;
+    angle.A = angle.B = angle.C = 0;
     targetPan = targetTilt = 0;
-    if (transport.isConnected) {
-      await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
-      await readRealEncoders();
-    }
+    if (connected) await sendCmd([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
     updateUI();
   });
 
   $('enableBtn').addEventListener('click', async () => {
-    if (!transport.isConnected) return;
+    if (!connected) return;
     mouseEnabled = !mouseEnabled;
     if (mouseEnabled) {
       await stopAll(1);
-      await readRealEncoders();
-      lastSentSpeed.A = lastSentSpeed.B = null;
-      targetPan = encDeg.A;
-      targetTilt = encDeg.B;
-      setStatus(`Керування мишкою активне (${transport.mode})`, true);
+      activeSpeed.A = activeSpeed.B = null;
+      targetPan = angle.A;
+      targetTilt = angle.B;
+      setStatus('Керування мишкою активне', true);
     } else {
       await emergencyStop('Мишку вимкнено');
     }
@@ -802,7 +613,7 @@
   });
 
   $('stage').addEventListener('mousedown', (e) => {
-    if (e.button === 0 && transport.isConnected) {
+    if (e.button === 0 && connected) {
       e.preventDefault();
       void fireShot();
     }
@@ -810,7 +621,7 @@
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') void emergencyStop('STOP — ESC');
-    else if (e.code === 'Space' && transport.isConnected && document.activeElement.tagName !== 'INPUT') {
+    else if (e.code === 'Space' && connected && document.activeElement.tagName !== 'INPUT') {
       e.preventDefault();
       void fireShot();
     }
