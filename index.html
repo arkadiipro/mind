@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret & Live Telemetry</title>
+  <title>EV3 Turret Direct Mouse Control</title>
   <style>
-    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#ffc66d}
+    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474}
     *{box-sizing:border-box}
     body{margin:0;background:radial-gradient(900px 500px at 50% -180px,#16304a 0%,transparent 70%),var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
     .app{max-width:1280px;margin:0 auto;padding:18px}
@@ -28,7 +28,6 @@
     .danger{background:#351a22;border-color:#793543;color:#ffdce1}
     .miniBtn{padding:4px 8px;font-size:11px;border-radius:6px;background:#1a2736;border-color:#2c435c;color:#a9d2ff}
 
-    /* LIVE ENCODER BAR */
     .telemetry{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
     .telCard{background:linear-gradient(180deg,#121a24,#0d131b);border:1px solid #263649;border-radius:12px;padding:12px 15px;display:flex;align-items:center;justify-content:space-between}
     .telInfo span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
@@ -67,7 +66,6 @@
     .controlRow label{color:#cbd7e4}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
     input[type=range]{width:100%;accent-color:var(--blue);margin:6px 0 2px}
-    .hintBox{font-size:11px;color:#9eb3c9;background:#0b1119;border:1px solid #1e2c3d;border-radius:8px;padding:8px 10px;margin-top:10px;line-height:1.45}
     @media(max-width:900px){.layout{grid-template-columns:1fr}.telemetry{grid-template-columns:1fr}}
   </style>
 </head>
@@ -76,7 +74,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET LIVE TELEMETRY<small>REAL-TIME ENCODERS • PRECISE FIRE • COOKIES</small></div>
+        <div>TURRET DIRECT CONTROL<small>ZERO DRIFT • EXACT AIM • COOKIES</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -91,7 +89,6 @@
       <button id="disconnectBtn" disabled>Від'єднати</button>
     </div>
 
-    <!-- ЖИВЫЕ КООРДИНАТЫ ВСЕХ МОТОРОВ -->
     <section class="telemetry">
       <div class="telCard">
         <div class="telInfo">
@@ -123,23 +120,19 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ НАВЕДЕННЯ (A + B)</strong>
-          <span>Рух миші — наведення • ЛКМ — вогонь (C)</span>
+          <span>Курсор вправо = вправо • Курсор вліво = вліво • ЛКМ = вогонь (C)</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">LIVE OPTICS • ENCODER FEEDBACK</div>
+            <div class="stageLabel">DIRECT POSITION MAPPING • NO AUTO-DRIFT</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Підключи EV3 та увімкни керування мишкою</div>
-          </div>
-          <div class="hintBox">
-            <b>Як швидко виставити межі:</b> Поки мишка вимкнена, мотори можна крутити руками (або ввімкнути мишку). Дивись на зелені цифри реальних градусів зверху та натискай кнопку <b>«Взяти»</b> біля потрібного поля, щоб записати актуальний кут.
           </div>
         </div>
       </section>
 
       <aside class="side">
-        <!-- НАСТРОЙКИ A И B -->
         <section class="panel card">
           <h2>1. Межі наведення (Мотори A і B)</h2>
           <div class="grid2">
@@ -177,7 +170,6 @@
           </div>
         </section>
 
-        <!-- НАСТРОЙКИ C (ДО 6 ОБОРОТОВ, БЕЗ ПЕРЕЛЕТА) -->
         <section class="panel card">
           <h2>2. Стрільба — Мотор C (до 6 оборотів)</h2>
           <div class="grid2">
@@ -214,9 +206,6 @@
           <div style="display:flex;gap:8px;margin-top:10px">
             <button id="prepCBtn" style="flex:1" disabled>Виставити в старт</button>
           </div>
-          <p style="font-size:11px;color:var(--muted);margin:8px 0 0">
-            Додано плавне гальмування в кінці провороту, щоб мотор C не проскакував зайві пів обороту по інерції.
-          </p>
         </section>
       </aside>
     </div>
@@ -226,7 +215,6 @@
 (() => {
   'use strict';
 
-  // EV3 Direct Command Opcodes
   const PORT_A = 0x01;
   const PORT_B = 0x02;
   const PORT_C = 0x04;
@@ -237,9 +225,11 @@
   const OP_OUTPUT_CLR_COUNT = 0xB2;
   const OP_OUTPUT_GET_COUNT = 0xB3;
 
+  // Deadband in degrees: once within +/-3 deg of target, stop commanding so motor never hunts/drifts
+  const DEADBAND_DEG = 3;
+
   const $ = (id) => document.getElementById(id);
 
-  // Buttons & Elements
   const connectBtn = $('connectBtn');
   const enableBtn = $('enableBtn');
   const fireBtn = $('fireBtn');
@@ -253,7 +243,6 @@
 
   const settingIds = ['minA', 'maxA', 'minB', 'maxB', 'speed', 'reverseX', 'reverseY', 'cStartDeg', 'cTurns', 'cTurnDeg', 'cDir', 'cSpeed'];
 
-  // Connection & Streams
   let port = null;
   let writer = null;
   let reader = null;
@@ -262,33 +251,29 @@
   let connected = false;
   let mouseEnabled = false;
   let isFiring = false;
+  let cursorMoving = false;
+  let cursorIdleTimer = null;
 
-  // Loops
   let pumpTimer = null;
   let pollTimer = null;
   let pumpBusy = false;
 
-  // Real encoder angles read from EV3
   let realAngles = { A: 0, B: 0, C: 0 };
-
-  // Target angles for A & B
   let targetPan = 0;
   let targetTilt = 0;
 
-  // --- SYNC TURNS <-> DEGREES (UP TO 6 TURNS = 2160°) ---
   $('cTurns').addEventListener('input', () => {
-    let turns = clamp(parseFloat($('cTurns').value) || 0, 0.1, 6);
+    const turns = clamp(parseFloat($('cTurns').value) || 0, 0.1, 6);
     $('cTurnDeg').value = Math.round(turns * 360);
     saveSettings();
   });
 
   $('cTurnDeg').addEventListener('input', () => {
-    let deg = clamp(parseInt($('cTurnDeg').value, 10) || 0, 1, 2160);
+    const deg = clamp(parseInt($('cTurnDeg').value, 10) || 0, 1, 2160);
     $('cTurns').value = +(deg / 360).toFixed(2);
     saveSettings();
   });
 
-  // --- GRAB CURRENT MOTOR ANGLE BUTTONS ---
   document.querySelectorAll('[data-grab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const motor = btn.dataset.grab;
@@ -300,7 +285,6 @@
     });
   });
 
-  // --- COOKIES & STORAGE ---
   function saveSettings() {
     const data = {};
     settingIds.forEach(id => {
@@ -308,18 +292,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v3=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v3', json); } catch {}
+    document.cookie = `ev3_turret_v4=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v4', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v3=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v4=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v3'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v4'); } catch {}
     }
     if (raw) {
       try {
@@ -342,7 +326,6 @@
     $(id).addEventListener('input', saveSettings);
   });
 
-  // --- EV3 PROTOCOL HELPERS ---
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
   }
@@ -352,7 +335,6 @@
     return [0x83, v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
   }
 
-  // Send Direct Command (no reply: 0x80, with reply: 0x00)
   async function sendCommand(bytecode, globalBytes = 0, withReply = false) {
     if (!writer) return;
     const counter = messageCounter++ & 0xFFFF;
@@ -374,13 +356,12 @@
   async function clearEncoders(mask = MOTOR_MASK_ALL) {
     if (!writer) return;
     await sendCommand([OP_OUTPUT_CLR_COUNT, 0x00, mask]);
-    if (mask & PORT_A) realAngles.A = 0;
-    if (mask & PORT_B) realAngles.B = 0;
-    if (mask & PORT_C) realAngles.C = 0;
+    if (mask & PORT_A) { realAngles.A = 0; targetPan = 0; }
+    if (mask & PORT_B) { realAngles.B = 0; targetTilt = 0; }
+    if (mask & PORT_C) { realAngles.C = 0; }
     updateTelemetryUI();
   }
 
-  // Move motor with smooth rampDown so it never overshoots by inertia
   async function moveMotorStep(portMask, deltaDegrees, speedPct, rampDownDeg = 0) {
     const totalDeg = Math.round(Math.abs(deltaDegrees));
     if (totalDeg === 0) return;
@@ -395,14 +376,13 @@
       0x00,
       portMask,
       0x81, speed & 0xFF,
-      0x00,              // step1 (ramp up)
-      ...lc4(constDeg),  // step2 (constant speed)
-      ...lc4(decel),     // step3 (smooth brake to prevent overshoot!)
-      0x01               // hold brake
+      0x00,
+      ...lc4(constDeg),
+      ...lc4(decel),
+      0x01
     ]);
   }
 
-  // --- READ LIVE ENCODERS FROM EV3 ---
   async function startReadingLoop() {
     if (!port || !port.readable) return;
     reader = port.readable.getReader();
@@ -434,7 +414,6 @@
       const packet = readBuffer.slice(2, len + 2);
       readBuffer = readBuffer.slice(len + 2);
 
-      // Direct Reply OK (0x02) with 12 bytes payload (3 x int32 tacho counts for A, B, C)
       if (packet.length >= 15 && packet[2] === 0x02) {
         const view = new DataView(packet.buffer, packet.byteOffset + 3, 12);
         realAngles.A = view.getInt32(0, true);
@@ -445,21 +424,20 @@
     }
   }
 
-  // Request encoder counts for ports A (0x00), B (0x01), C (0x02) -> stored in globals 0, 4, 8
   async function pollEncoders() {
     if (!connected || !writer) return;
     try {
       await sendCommand([
-        OP_OUTPUT_GET_COUNT, 0x00, 0x00, 0x60, // Port A -> GV0(0)
-        OP_OUTPUT_GET_COUNT, 0x00, 0x01, 0x64, // Port B -> GV0(4)
-        OP_OUTPUT_GET_COUNT, 0x00, 0x02, 0x68  // Port C -> GV0(8)
+        OP_OUTPUT_GET_COUNT, 0x00, 0x00, 0x60,
+        OP_OUTPUT_GET_COUNT, 0x00, 0x01, 0x64,
+        OP_OUTPUT_GET_COUNT, 0x00, 0x02, 0x68
       ], 12, true);
     } catch {}
   }
 
-  // --- AIMING LOOP (A & B ONLY, USING REAL ENCODER FEEDBACK) ---
+  // Only moves A/B when cursor is actively guiding and outside DEADBAND_DEG
   async function pump() {
-    if (!mouseEnabled || !writer || pumpBusy) return;
+    if (!mouseEnabled || !writer || pumpBusy || !cursorMoving) return;
     pumpBusy = true;
     try {
       const maxSpeed = Number($('speed').value) || 100;
@@ -479,16 +457,16 @@
       let spdA = 0;
       let spdB = 0;
 
-      if (absA >= 2) {
-        const stepA = Math.sign(diffA) * Math.min(20, Math.round(absA));
-        spdA = clamp(Math.round(absA * 5), 12, maxSpeed);
-        await moveMotorStep(PORT_A, stepA, spdA, 4);
+      if (absA > DEADBAND_DEG) {
+        const stepA = Math.sign(diffA) * Math.min(16, Math.round(absA));
+        spdA = clamp(Math.round(absA * 4), 15, maxSpeed);
+        await moveMotorStep(PORT_A, stepA, spdA, 2);
       }
 
-      if (absB >= 2) {
-        const stepB = Math.sign(diffB) * Math.min(20, Math.round(absB));
-        spdB = clamp(Math.round(absB * 5), 12, maxSpeed);
-        await moveMotorStep(PORT_B, stepB, spdB, 4);
+      if (absB > DEADBAND_DEG) {
+        const stepB = Math.sign(diffB) * Math.min(16, Math.round(absB));
+        spdB = clamp(Math.round(absB * 4), 15, maxSpeed);
+        await moveMotorStep(PORT_B, stepB, spdB, 2);
       }
 
       $('spdAVal').textContent = `${spdA}%`;
@@ -500,7 +478,6 @@
     }
   }
 
-  // --- FIRING LOGIC (MOTOR C, UP TO 6 TURNS, ZERO OVERSHOOT) ---
   async function prepareStartAngle() {
     if (!connected || isFiring) return;
     const startDeg = Number($('cStartDeg').value) || 0;
@@ -522,19 +499,15 @@
       const dir = Number($('cDir').value) || 1;
       const firePower = Number($('cSpeed').value) || 100;
 
-      // 1. Align to exact start angle if needed
       const prepDiff = startDeg - realAngles.C;
       if (Math.abs(prepDiff) >= 3) {
         await moveMotorStep(PORT_C, prepDiff, 60, 20);
         await new Promise(r => setTimeout(r, Math.max(120, Math.abs(prepDiff) * 2.5)));
       }
 
-      // 2. Execute exact firing degrees with 65° smooth deceleration at the end
-      // This prevents the 1.5-turn inertia overshoot!
       const delta = turnDeg * dir;
       await moveMotorStep(PORT_C, delta, firePower, 65);
 
-      // Lock button until motor finishes physical rotation
       const estTimeMs = Math.max(300, (turnDeg / (firePower * 8)) * 1000 + 180);
       await new Promise(r => setTimeout(r, estTimeMs));
     } catch (e) {
@@ -546,7 +519,6 @@
     }
   }
 
-  // --- UI & TELEMETRY UPDATES ---
   function updateTelemetryUI() {
     $('realA').textContent = `${Math.round(realAngles.A)}°`;
     $('realB').textContent = `${Math.round(realAngles.B)}°`;
@@ -575,14 +547,15 @@
     $('zeroCBtn').disabled = dis;
     document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis);
 
-    enableBtn.textContent = mouseEnabled ? 'Мишка активна (мотори утримуються)' : 'Увімкнути мишку';
+    enableBtn.textContent = mouseEnabled ? 'Мишка активна' : 'Увімкнути мишку';
     enableBtn.classList.toggle('primary', mouseEnabled);
     stage.classList.toggle('paused', !mouseEnabled);
     $('stageHint').textContent = mouseEnabled
       ? 'РУХ МИШІ — НАВЕДЕННЯ (A/B) • ЛКМ — ВОГОНЬ (C) • ESC — STOP'
-      : 'Коли мишка вимкнена, мотори вільні — можна крутити руками для заміру кутів';
+      : 'Підключи EV3 та увімкни керування мишкою';
   }
 
+  // Maps cursor X/Y directly to min..max angle range so right = right, left = left
   function handleMouseMove(event) {
     const rect = stage.getBoundingClientRect();
     const px = clamp(event.clientX - rect.left, 0, rect.width);
@@ -603,13 +576,23 @@
 
     targetPan = minA + nx * (maxA - minA);
     targetTilt = minB + ny * (maxB - minB);
+
+    cursorMoving = true;
+    if (cursorIdleTimer) clearTimeout(cursorIdleTimer);
+    cursorIdleTimer = setTimeout(() => {
+      cursorMoving = false;
+      $('spdAVal').textContent = '0%';
+      $('spdBVal').textContent = '0%';
+    }, 120);
+
     updateTelemetryUI();
   }
 
-  async function emergencyStop(message = 'Зупинено (мотори вільні)') {
+  async function emergencyStop(message = 'Зупинено') {
     mouseEnabled = false;
+    cursorMoving = false;
+    if (cursorIdleTimer) { clearTimeout(cursorIdleTimer); cursorIdleTimer = null; }
     if (pumpTimer) { clearInterval(pumpTimer); pumpTimer = null; }
-    // brake = 0 releases motors so user can manually adjust them by hand
     try { await stopMotors(MOTOR_MASK_ALL, 0); } catch {}
     $('spdAVal').textContent = '0%';
     $('spdBVal').textContent = '0%';
@@ -617,7 +600,6 @@
     setButtons();
   }
 
-  // --- CONNECTION ---
   async function connect() {
     if (!('serial' in navigator)) {
       alert('Web Serial API не підтримується. Використовуй Chrome або Edge на ПК.');
@@ -630,6 +612,7 @@
       writer = port.writable.getWriter();
       connected = true;
       mouseEnabled = false;
+      cursorMoving = false;
 
       void startReadingLoop();
       await stopMotors(MOTOR_MASK_ALL, 0);
@@ -638,7 +621,7 @@
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(() => { void pollEncoders(); }, 100);
 
-      setStatus('EV3 підключено (телеметрія активна)', true);
+      setStatus('EV3 підключено', true);
       setButtons();
     } catch (error) {
       console.error(error);
@@ -659,27 +642,31 @@
     setButtons();
   }
 
-  // --- EVENTS ---
   connectBtn.addEventListener('click', () => { void connect(); });
   disconnectBtn.addEventListener('click', () => { void disconnect(); });
   stopBtn.addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
   fireBtn.addEventListener('click', () => { void fireShot(); });
   prepCBtn.addEventListener('click', () => { void prepareStartAngle(); });
 
-  zeroAllBtn.addEventListener('click', () => { void clearEncoders(MOTOR_MASK_ALL); targetPan = 0; targetTilt = 0; });
-  $('zeroABtn').addEventListener('click', () => { void clearEncoders(PORT_A); targetPan = 0; });
-  $('zeroBBtn').addEventListener('click', () => { void clearEncoders(PORT_B); targetTilt = 0; });
+  zeroAllBtn.addEventListener('click', () => { void clearEncoders(MOTOR_MASK_ALL); });
+  $('zeroABtn').addEventListener('click', () => { void clearEncoders(PORT_A); });
+  $('zeroBBtn').addEventListener('click', () => { void clearEncoders(PORT_B); });
   $('zeroCBtn').addEventListener('click', () => { void clearEncoders(PORT_C); });
 
   enableBtn.addEventListener('click', () => {
     if (!connected) return;
     mouseEnabled = !mouseEnabled;
+    cursorMoving = false;
     if (mouseEnabled) {
+      // Sync targets with current motor positions on activation so nothing jumps randomly
+      targetPan = realAngles.A;
+      targetTilt = realAngles.B;
+      updateTelemetryUI();
       setStatus('Керування мишкою активне', true);
       if (pumpTimer) clearInterval(pumpTimer);
-      pumpTimer = setInterval(() => { void pump(); }, 40);
+      pumpTimer = setInterval(() => { void pump(); }, 45);
     } else {
-      void emergencyStop('Мишку вимкнено (мотори вільні)');
+      void emergencyStop('Мишку вимкнено');
     }
     setButtons();
   });
@@ -690,7 +677,7 @@
     reticle.style.left = '50%';
     reticle.style.top = '50%';
     updateTelemetryUI();
-    if (!mouseEnabled && connected) {
+    if (connected) {
       void moveMotorStep(PORT_A, -realAngles.A, 50, 10);
       void moveMotorStep(PORT_B, -realAngles.B, 50, 10);
     }
