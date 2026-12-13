@@ -4,65 +4,71 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret & Fire Control</title>
+  <title>EV3 Turret & Live Telemetry</title>
   <style>
     :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#ffc66d}
     *{box-sizing:border-box}
     body{margin:0;background:radial-gradient(900px 500px at 50% -180px,#16304a 0%,transparent 70%),var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
-    .app{max-width:1240px;margin:0 auto;padding:20px}
-    header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px}
+    .app{max-width:1280px;margin:0 auto;padding:18px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
     .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.08em}
     .logo{width:38px;height:38px;border:1px solid #37618a;border-radius:11px;display:grid;place-items:center;color:var(--blue);background:#102033;font-size:13px}
-    .brand small{display:block;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.16em;margin-top:2px}
+    .brand small{display:block;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.14em;margin-top:2px}
     .status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
     .dot{width:8px;height:8px;border-radius:50%;background:#64748b;box-shadow:0 0 0 4px #64748b22}
     .dot.on{background:var(--green);box-shadow:0 0 0 4px #43d6a022}
-    .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-    button{border:1px solid var(--line);border-radius:10px;background:#17212d;color:var(--text);padding:10px 14px;font:inherit;font-weight:700;cursor:pointer;transition:.15s ease}
+
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+    button{border:1px solid var(--line);border-radius:9px;background:#17212d;color:var(--text);padding:9px 13px;font:inherit;font-weight:700;cursor:pointer;transition:.15s ease}
     button:hover:not(:disabled){border-color:#4779a8;transform:translateY(-1px)}
-    button:disabled{opacity:.42;cursor:not-allowed}
+    button:disabled{opacity:.4;cursor:not-allowed}
     .primary{background:#1b5b93;border-color:#317fc0}
     .fire{background:#8a232e;border-color:#c93b4b;color:#fff}
     .fire:hover:not(:disabled){background:#a32936;border-color:#ff6474}
     .danger{background:#351a22;border-color:#793543;color:#ffdce1}
-    .quiet{background:transparent}
-    .layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,.95fr);gap:16px;align-items:start}
+    .miniBtn{padding:4px 8px;font-size:11px;border-radius:6px;background:#1a2736;border-color:#2c435c;color:#a9d2ff}
+
+    /* LIVE ENCODER BAR */
+    .telemetry{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+    .telCard{background:linear-gradient(180deg,#121a24,#0d131b);border:1px solid #263649;border-radius:12px;padding:12px 15px;display:flex;align-items:center;justify-content:space-between}
+    .telInfo span{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+    .telInfo strong{font-size:24px;color:var(--green);font-variant-numeric:tabular-nums}
+    .telInfo small{display:block;font-size:11px;color:#7f95ad}
+
+    .layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(350px,1fr);gap:16px;align-items:start}
     .panel{background:linear-gradient(180deg,#121a24,#0e141c);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 50px #0003}
-    .panelHead{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+    .panelHead{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
     .panelHead strong{font-size:12px;letter-spacing:.09em}
     .panelHead span{color:var(--muted);font-size:12px}
-    .stageWrap{padding:16px}
-    .stage{position:relative;width:100%;aspect-ratio:16/10;min-height:320px;max-height:540px;overflow:hidden;border:1px solid #38506a;border-radius:12px;background:linear-gradient(135deg,#0e1a28,#0b1119 55%,#101a25);cursor:crosshair;touch-action:none;user-select:none}
+    .stageWrap{padding:14px}
+    .stage{position:relative;width:100%;aspect-ratio:16/10;min-height:310px;max-height:520px;overflow:hidden;border:1px solid #38506a;border-radius:12px;background:linear-gradient(135deg,#0e1a28,#0b1119 55%,#101a25);cursor:crosshair;touch-action:none;user-select:none}
     .stage:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#6ea4d01a 1px,transparent 1px),linear-gradient(90deg,#6ea4d01a 1px,transparent 1px);background-size:32px 32px;pointer-events:none}
-    .stage:after{content:"";position:absolute;inset:7% 8%;border:1px solid #83acd22c;border-radius:5px;pointer-events:none}
     .horizon{position:absolute;left:8%;right:8%;top:50%;height:1px;background:#8bb8df25}
     .vline{position:absolute;top:7%;bottom:7%;left:50%;width:1px;background:#8bb8df25}
     .centerMark{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid #a7c5e75c;border-radius:50%;pointer-events:none}
-    .reticle{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);border:1.5px solid var(--blue);border-radius:50%;box-shadow:0 0 20px #55a8ff28,inset 0 0 16px #55a8ff10;pointer-events:none;transition:border-color .1s}
+    .reticle{position:absolute;left:50%;top:50%;width:60px;height:60px;transform:translate(-50%,-50%);border:1.5px solid var(--blue);border-radius:50%;box-shadow:0 0 20px #55a8ff28;pointer-events:none;transition:border-color .1s}
     .reticle:before,.reticle:after{content:"";position:absolute;background:var(--blue)}
-    .reticle:before{width:16px;height:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
-    .reticle:after{height:16px;width:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
+    .reticle:before{width:14px;height:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
+    .reticle:after{height:14px;width:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
     .stage.paused .reticle{border-color:#8293a6;box-shadow:none}.stage.paused .reticle:before,.stage.paused .reticle:after{background:#8293a6}
     .stage.firing .reticle{border-color:var(--red);box-shadow:0 0 25px #ff647488}
-    .stageLabel{position:absolute;z-index:2;left:13px;top:12px;color:#b9d5ef;font-size:10px;font-weight:800;letter-spacing:.16em;pointer-events:none}
+    .stageLabel{position:absolute;z-index:2;left:13px;top:12px;color:#b9d5ef;font-size:10px;font-weight:800;letter-spacing:.14em;pointer-events:none}
     .stageHint{position:absolute;z-index:2;left:13px;bottom:12px;color:#8fa8bf;font-size:11px;pointer-events:none}
-    .coords{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
-    .metric{background:#0b1118;border:1px solid #202c39;border-radius:9px;padding:8px 10px}
-    .metric label{display:block;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
-    .metric strong{display:block;margin-top:2px;font-size:16px;font-variant-numeric:tabular-nums}
+
     .side{display:grid;gap:12px}
-    .card{padding:15px}
-    .card h2{font-size:12px;margin:0 0 12px;letter-spacing:.08em;color:#b9d5ef;text-transform:uppercase}
+    .card{padding:14px}
+    .card h2{font-size:12px;margin:0 0 10px;letter-spacing:.08em;color:#b9d5ef;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
     .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     .field{display:flex;flex-direction:column;gap:4px}
-    .field label{font-size:11px;color:var(--muted)}
+    .field label{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
     input[type=number], select{width:100%;background:#0a0f16;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:7px 9px;font:inherit;font-weight:600}
     input[type=number]:focus, select:focus{outline:none;border-color:var(--blue)}
-    .controlRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px}
+    .controlRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;font-size:13px}
     .controlRow label{color:#cbd7e4}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
-    input[type=range]{width:100%;accent-color:var(--blue);margin:8px 0 2px}
-    @media(max-width:880px){.layout{grid-template-columns:1fr}}
+    input[type=range]{width:100%;accent-color:var(--blue);margin:6px 0 2px}
+    .hintBox{font-size:11px;color:#9eb3c9;background:#0b1119;border:1px solid #1e2c3d;border-radius:8px;padding:8px 10px;margin-top:10px;line-height:1.45}
+    @media(max-width:900px){.layout{grid-template-columns:1fr}.telemetry{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -70,7 +76,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET CONTROL SYSTEM<small>WEB SERIAL • DYNAMIC SPEED • COOKIE SYNC</small></div>
+        <div>TURRET LIVE TELEMETRY<small>REAL-TIME ENCODERS • PRECISE FIRE • COOKIES</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -80,57 +86,83 @@
       <button id="enableBtn" disabled>Увімкнути мишку</button>
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ — МОТОР C (ЛКМ)</button>
       <button id="centerBtn" disabled>В центр (0°)</button>
+      <button id="zeroAllBtn" disabled>Скинути всі 0°</button>
       <button class="danger" id="stopBtn" disabled>STOP (ESC)</button>
-      <button class="quiet" id="disconnectBtn" disabled>Від'єднати</button>
+      <button id="disconnectBtn" disabled>Від'єднати</button>
     </div>
+
+    <!-- ЖИВЫЕ КООРДИНАТЫ ВСЕХ МОТОРОВ -->
+    <section class="telemetry">
+      <div class="telCard">
+        <div class="telInfo">
+          <span>Мотор A (Поворот PAN)</span>
+          <strong id="realA">0°</strong>
+          <small>Ціль: <b id="targetAVal">0°</b> • Швидк.: <b id="spdAVal">0%</b></small>
+        </div>
+        <button class="miniBtn" id="zeroABtn" disabled>0° для A</button>
+      </div>
+      <div class="telCard">
+        <div class="telInfo">
+          <span>Мотор B (Нахил TILT)</span>
+          <strong id="realB">0°</strong>
+          <small>Ціль: <b id="targetBVal">0°</b> • Швидк.: <b id="spdBVal">0%</b></small>
+        </div>
+        <button class="miniBtn" id="zeroBBtn" disabled>0° для B</button>
+      </div>
+      <div class="telCard">
+        <div class="telInfo">
+          <span>Мотор C (Стрільба)</span>
+          <strong id="realC">0°</strong>
+          <small>Обороти: <b id="realCTurns">0.00 об.</b></small>
+        </div>
+        <button class="miniBtn" id="zeroCBtn" disabled>0° для C</button>
+      </div>
+    </section>
 
     <div class="layout">
       <section class="panel">
         <div class="panelHead">
-          <strong>ПРИЦІЛ НАВЕДЕННЯ (МОТОРИ A + B)</strong>
-          <span>Рух миші — наведення • ЛКМ — вогонь (Мотор C)</span>
+          <strong>ПРИЦІЛ НАВЕДЕННЯ (A + B)</strong>
+          <span>Рух миші — наведення • ЛКМ — вогонь (C)</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">TURRET OPTICS • ADAPTIVE VELOCITY</div>
+            <div class="stageLabel">LIVE OPTICS • ENCODER FEEDBACK</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Підключи EV3 та увімкни керування мишкою</div>
           </div>
-          <div class="coords">
-            <div class="metric"><label>Мотор A (PAN)</label><strong id="panValue">0°</strong></div>
-            <div class="metric"><label>Швидкість A</label><strong id="speedAVal">0%</strong></div>
-            <div class="metric"><label>Мотор B (TILT)</label><strong id="tiltValue">0°</strong></div>
-            <div class="metric"><label>Швидкість B</label><strong id="speedBVal">0%</strong></div>
+          <div class="hintBox">
+            <b>Як швидко виставити межі:</b> Поки мишка вимкнена, мотори можна крутити руками (або ввімкнути мишку). Дивись на зелені цифри реальних градусів зверху та натискай кнопку <b>«Взяти»</b> біля потрібного поля, щоб записати актуальний кут.
           </div>
         </div>
       </section>
 
       <aside class="side">
-        <!-- НАСТРОЙКИ МОТОРОВ A И B -->
+        <!-- НАСТРОЙКИ A И B -->
         <section class="panel card">
-          <h2>1. Межі та чутливість (Мотори A і B)</h2>
+          <h2>1. Межі наведення (Мотори A і B)</h2>
           <div class="grid2">
             <div class="field">
-              <label for="minA">Мотор A (PAN) Мін (°)</label>
+              <label>Мін A (°) <button type="button" class="miniBtn" data-grab="A" data-target="minA">Взяти</button></label>
               <input id="minA" type="number" value="-45" step="1">
             </div>
             <div class="field">
-              <label for="maxA">Мотор A (PAN) Макс (°)</label>
+              <label>Макс A (°) <button type="button" class="miniBtn" data-grab="A" data-target="maxA">Взяти</button></label>
               <input id="maxA" type="number" value="45" step="1">
             </div>
             <div class="field">
-              <label for="minB">Мотор B (TILT) Мін (°)</label>
+              <label>Мін B (°) <button type="button" class="miniBtn" data-grab="B" data-target="minB">Взяти</button></label>
               <input id="minB" type="number" value="-30" step="1">
             </div>
             <div class="field">
-              <label for="maxB">Мотор B (TILT) Макс (°)</label>
+              <label>Макс B (°) <button type="button" class="miniBtn" data-grab="B" data-target="maxB">Взяти</button></label>
               <input id="maxB" type="number" value="30" step="1">
             </div>
           </div>
 
           <div class="controlRow">
-            <label for="speed">Макс. ліміт швидкості (A / B)</label>
+            <label for="speed">Макс. швидкість наведення (A / B)</label>
             <strong id="speedLabel">100%</strong>
           </div>
           <input id="speed" type="range" min="20" max="100" step="5" value="100">
@@ -145,32 +177,45 @@
           </div>
         </section>
 
-        <!-- НАСТРОЙКИ СТРЕЛЬБЫ (МОТОР C) -->
+        <!-- НАСТРОЙКИ C (ДО 6 ОБОРОТОВ, БЕЗ ПЕРЕЛЕТА) -->
         <section class="panel card">
-          <h2>2. Вогонь — Мотор C (ЛКМ)</h2>
+          <h2>2. Стрільба — Мотор C (до 6 оборотів)</h2>
           <div class="grid2">
             <div class="field">
-              <label for="cStartDeg">Початковий градус взводу</label>
+              <label>Початковий кут (°) <button type="button" class="miniBtn" data-grab="C" data-target="cStartDeg">Взяти</button></label>
               <input id="cStartDeg" type="number" value="0" step="1">
             </div>
             <div class="field">
-              <label for="cTurnDeg">Градус провороту (360° = 1 об.)</label>
-              <input id="cTurnDeg" type="number" value="360" step="1" min="1">
+              <label for="cDir">Напрямок</label>
+              <select id="cDir">
+                <option value="1">Вперед (+)</option>
+                <option value="-1">Назад (-)</option>
+              </select>
             </div>
           </div>
-          <div class="field" style="margin-top:10px">
-            <label for="cDir">Напрямок провороту</label>
-            <select id="cDir">
-              <option value="1">Вперед (+ за годинниковою)</option>
-              <option value="-1">Назад (- проти годинникової)</option>
-            </select>
+
+          <div class="grid2" style="margin-top:10px">
+            <div class="field">
+              <label for="cTurns">Обороти (0.1 – 6 об.)</label>
+              <input id="cTurns" type="number" value="1" min="0.1" max="6" step="0.1">
+            </div>
+            <div class="field">
+              <label for="cTurnDeg">Точний кут (°)</label>
+              <input id="cTurnDeg" type="number" value="360" min="1" max="2160" step="1">
+            </div>
           </div>
-          <div style="display:flex;gap:8px;margin-top:12px">
+
+          <div class="controlRow">
+            <label for="cSpeed">Потужність пострілу (C)</label>
+            <strong id="cSpeedLabel">100%</strong>
+          </div>
+          <input id="cSpeed" type="range" min="20" max="100" step="5" value="100">
+
+          <div style="display:flex;gap:8px;margin-top:10px">
             <button id="prepCBtn" style="flex:1" disabled>Виставити в старт</button>
-            <button id="zeroCBtn" style="flex:1" disabled>Скинути 0° мотора C</button>
           </div>
-          <p style="font-size:11px;color:var(--muted);margin:10px 0 0">
-            Повільний рух миші = плавний поворот A/B, різкий рух = 100% швидкість. Натискання ЛКМ запускає мотор C на максимальній швидкості.
+          <p style="font-size:11px;color:var(--muted);margin:8px 0 0">
+            Додано плавне гальмування в кінці провороту, щоб мотор C не проскакував зайві пів обороту по інерції.
           </p>
         </section>
       </aside>
@@ -181,43 +226,79 @@
 (() => {
   'use strict';
 
+  // EV3 Direct Command Opcodes
   const PORT_A = 0x01;
   const PORT_B = 0x02;
   const PORT_C = 0x04;
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
+
   const OP_OUTPUT_STOP = 0xA3;
   const OP_OUTPUT_STEP_SPEED = 0xAE;
   const OP_OUTPUT_CLR_COUNT = 0xB2;
+  const OP_OUTPUT_GET_COUNT = 0xB3;
 
   const $ = (id) => document.getElementById(id);
 
+  // Buttons & Elements
   const connectBtn = $('connectBtn');
   const enableBtn = $('enableBtn');
   const fireBtn = $('fireBtn');
   const stopBtn = $('stopBtn');
   const disconnectBtn = $('disconnectBtn');
   const centerBtn = $('centerBtn');
+  const zeroAllBtn = $('zeroAllBtn');
   const prepCBtn = $('prepCBtn');
-  const zeroCBtn = $('zeroCBtn');
   const stage = $('stage');
   const reticle = $('reticle');
 
-  const settingIds = ['minA', 'maxA', 'minB', 'maxB', 'speed', 'reverseX', 'reverseY', 'cStartDeg', 'cTurnDeg', 'cDir'];
+  const settingIds = ['minA', 'maxA', 'minB', 'maxB', 'speed', 'reverseX', 'reverseY', 'cStartDeg', 'cTurns', 'cTurnDeg', 'cDir', 'cSpeed'];
 
+  // Connection & Streams
   let port = null;
   let writer = null;
+  let reader = null;
+  let readBuffer = new Uint8Array(0);
   let messageCounter = 1;
   let connected = false;
   let mouseEnabled = false;
-  let pumpTimer = null;
-  let pumpBusy = false;
   let isFiring = false;
 
+  // Loops
+  let pumpTimer = null;
+  let pollTimer = null;
+  let pumpBusy = false;
+
+  // Real encoder angles read from EV3
+  let realAngles = { A: 0, B: 0, C: 0 };
+
+  // Target angles for A & B
   let targetPan = 0;
   let targetTilt = 0;
-  let commandedPan = 0;
-  let commandedTilt = 0;
-  let currentC = 0;
+
+  // --- SYNC TURNS <-> DEGREES (UP TO 6 TURNS = 2160°) ---
+  $('cTurns').addEventListener('input', () => {
+    let turns = clamp(parseFloat($('cTurns').value) || 0, 0.1, 6);
+    $('cTurnDeg').value = Math.round(turns * 360);
+    saveSettings();
+  });
+
+  $('cTurnDeg').addEventListener('input', () => {
+    let deg = clamp(parseInt($('cTurnDeg').value, 10) || 0, 1, 2160);
+    $('cTurns').value = +(deg / 360).toFixed(2);
+    saveSettings();
+  });
+
+  // --- GRAB CURRENT MOTOR ANGLE BUTTONS ---
+  document.querySelectorAll('[data-grab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const motor = btn.dataset.grab;
+      const targetInput = $(btn.dataset.target);
+      if (targetInput) {
+        targetInput.value = Math.round(realAngles[motor]);
+        saveSettings();
+      }
+    });
+  });
 
   // --- COOKIES & STORAGE ---
   function saveSettings() {
@@ -227,17 +308,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_cfg=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_cfg', json); } catch {}
+    document.cookie = `ev3_turret_v3=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v3', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
+    $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_cfg=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v3=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_cfg'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v3'); } catch {}
     }
     if (raw) {
       try {
@@ -252,6 +334,7 @@
       } catch (e) { console.warn('Помилка читання налаштувань', e); }
     }
     $('speedLabel').textContent = `${$('speed').value}%`;
+    $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   settingIds.forEach(id => {
@@ -269,50 +352,112 @@
     return [0x83, v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
   }
 
-  function makePacket(bytecode) {
+  // Send Direct Command (no reply: 0x80, with reply: 0x00)
+  async function sendCommand(bytecode, globalBytes = 0, withReply = false) {
+    if (!writer) return;
     const counter = messageCounter++ & 0xFFFF;
-    const body = [counter & 0xFF, (counter >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
+    const cmdType = withReply ? 0x00 : 0x80;
+    const header = [counter & 0xFF, (counter >> 8) & 0xFF, cmdType, globalBytes & 0xFF, (globalBytes >> 8) & 0xFF];
+    const body = [...header, ...bytecode];
     const packet = new Uint8Array(body.length + 2);
     packet[0] = body.length & 0xFF;
     packet[1] = (body.length >> 8) & 0xFF;
     packet.set(body, 2);
-    return packet;
+    await writer.write(packet);
   }
 
-  async function writeCommand(bytecode) {
+  async function stopMotors(mask = MOTOR_MASK_ALL, brake = 0) {
     if (!writer) return;
-    await writer.write(makePacket(bytecode));
+    await sendCommand([OP_OUTPUT_STOP, 0x00, mask, brake ? 0x01 : 0x00]);
   }
 
-  async function stopAllMotors() {
+  async function clearEncoders(mask = MOTOR_MASK_ALL) {
     if (!writer) return;
-    await writeCommand([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, 0x01]);
+    await sendCommand([OP_OUTPUT_CLR_COUNT, 0x00, mask]);
+    if (mask & PORT_A) realAngles.A = 0;
+    if (mask & PORT_B) realAngles.B = 0;
+    if (mask & PORT_C) realAngles.C = 0;
+    updateTelemetryUI();
   }
 
-  async function clearMotorCounts() {
-    if (!writer) return;
-    await writeCommand([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
-  }
+  // Move motor with smooth rampDown so it never overshoots by inertia
+  async function moveMotorStep(portMask, deltaDegrees, speedPct, rampDownDeg = 0) {
+    const totalDeg = Math.round(Math.abs(deltaDegrees));
+    if (totalDeg === 0) return;
 
-  async function moveMotorStep(portMask, deltaDegrees, speedPct) {
-    const degrees = Math.round(Math.abs(deltaDegrees));
-    if (degrees === 0) return;
     const dir = deltaDegrees >= 0 ? 1 : -1;
     const speed = dir * clamp(Math.round(speedPct), 1, 100);
+    const decel = Math.min(rampDownDeg, Math.floor(totalDeg * 0.35));
+    const constDeg = totalDeg - decel;
 
-    await writeCommand([
+    await sendCommand([
       OP_OUTPUT_STEP_SPEED,
       0x00,
       portMask,
       0x81, speed & 0xFF,
-      0x00,
-      ...lc4(degrees),
-      ...lc4(0),
-      0x01
+      0x00,              // step1 (ramp up)
+      ...lc4(constDeg),  // step2 (constant speed)
+      ...lc4(decel),     // step3 (smooth brake to prevent overshoot!)
+      0x01               // hold brake
     ]);
   }
 
-  // --- ADAPTIVE VELOCITY AIMING LOOP (MOTORS A & B ONLY) ---
+  // --- READ LIVE ENCODERS FROM EV3 ---
+  async function startReadingLoop() {
+    if (!port || !port.readable) return;
+    reader = port.readable.getReader();
+    readBuffer = new Uint8Array(0);
+
+    try {
+      while (connected) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) {
+          const next = new Uint8Array(readBuffer.length + value.length);
+          next.set(readBuffer);
+          next.set(value, readBuffer.length);
+          readBuffer = next;
+          parseIncomingPackets();
+        }
+      }
+    } catch (e) {
+      if (connected) console.warn('Потік читання зупинено:', e);
+    } finally {
+      if (reader) { try { reader.releaseLock(); } catch {} reader = null; }
+    }
+  }
+
+  function parseIncomingPackets() {
+    while (readBuffer.length >= 2) {
+      const len = readBuffer[0] | (readBuffer[1] << 8);
+      if (readBuffer.length < len + 2) break;
+      const packet = readBuffer.slice(2, len + 2);
+      readBuffer = readBuffer.slice(len + 2);
+
+      // Direct Reply OK (0x02) with 12 bytes payload (3 x int32 tacho counts for A, B, C)
+      if (packet.length >= 15 && packet[2] === 0x02) {
+        const view = new DataView(packet.buffer, packet.byteOffset + 3, 12);
+        realAngles.A = view.getInt32(0, true);
+        realAngles.B = view.getInt32(4, true);
+        realAngles.C = view.getInt32(8, true);
+        updateTelemetryUI();
+      }
+    }
+  }
+
+  // Request encoder counts for ports A (0x00), B (0x01), C (0x02) -> stored in globals 0, 4, 8
+  async function pollEncoders() {
+    if (!connected || !writer) return;
+    try {
+      await sendCommand([
+        OP_OUTPUT_GET_COUNT, 0x00, 0x00, 0x60, // Port A -> GV0(0)
+        OP_OUTPUT_GET_COUNT, 0x00, 0x01, 0x64, // Port B -> GV0(4)
+        OP_OUTPUT_GET_COUNT, 0x00, 0x02, 0x68  // Port C -> GV0(8)
+      ], 12, true);
+    } catch {}
+  }
+
+  // --- AIMING LOOP (A & B ONLY, USING REAL ENCODER FEEDBACK) ---
   async function pump() {
     if (!mouseEnabled || !writer || pumpBusy) return;
     pumpBusy = true;
@@ -323,61 +468,45 @@
       const minB = Number($('minB').value);
       const maxB = Number($('maxB').value);
 
-      const clampedTargetA = clamp(targetPan, Math.min(minA, maxA), Math.max(minA, maxA));
-      const clampedTargetB = clamp(targetTilt, Math.min(minB, maxB), Math.max(minB, maxB));
+      const clampedA = clamp(targetPan, Math.min(minA, maxA), Math.max(minA, maxA));
+      const clampedB = clamp(targetTilt, Math.min(minB, maxB), Math.max(minB, maxB));
 
-      const panDiff = clampedTargetA - commandedPan;
-      const tiltDiff = clampedTargetB - commandedTilt;
-      const absPan = Math.abs(panDiff);
-      const absTilt = Math.abs(tiltDiff);
+      const diffA = clampedA - realAngles.A;
+      const diffB = clampedB - realAngles.B;
+      const absA = Math.abs(diffA);
+      const absB = Math.abs(diffB);
 
-      let activeSpeedA = 0;
-      let activeSpeedB = 0;
+      let spdA = 0;
+      let spdB = 0;
 
-      // Proportional speed based on mouse displacement:
-      // Small diff (slow mouse) -> low speed (min 12%) & small step
-      // Large diff (fast mouse) -> up to maxSpeed (100%) & larger step
-      if (absPan >= 1) {
-        const stepA = Math.sign(panDiff) * Math.min(18, Math.round(absPan));
-        activeSpeedA = clamp(Math.round(absPan * 6.5), 12, maxSpeed);
-        await moveMotorStep(PORT_A, stepA, activeSpeedA);
-        commandedPan += stepA;
+      if (absA >= 2) {
+        const stepA = Math.sign(diffA) * Math.min(20, Math.round(absA));
+        spdA = clamp(Math.round(absA * 5), 12, maxSpeed);
+        await moveMotorStep(PORT_A, stepA, spdA, 4);
       }
 
-      if (absTilt >= 1) {
-        const stepB = Math.sign(tiltDiff) * Math.min(18, Math.round(absTilt));
-        activeSpeedB = clamp(Math.round(absTilt * 6.5), 12, maxSpeed);
-        await moveMotorStep(PORT_B, stepB, activeSpeedB);
-        commandedTilt += stepB;
+      if (absB >= 2) {
+        const stepB = Math.sign(diffB) * Math.min(20, Math.round(absB));
+        spdB = clamp(Math.round(absB * 5), 12, maxSpeed);
+        await moveMotorStep(PORT_B, stepB, spdB, 4);
       }
 
-      updateReadouts(activeSpeedA, activeSpeedB);
-    } catch (error) {
-      console.error(error);
-      await emergencyStop('Помилка зв’язку — STOP');
+      $('spdAVal').textContent = `${spdA}%`;
+      $('spdBVal').textContent = `${spdB}%`;
+    } catch (e) {
+      console.error(e);
     } finally {
       pumpBusy = false;
     }
   }
 
-  function startPump() {
-    if (pumpTimer) clearInterval(pumpTimer);
-    pumpTimer = setInterval(() => { void pump(); }, 35);
-  }
-
-  function stopPump() {
-    if (pumpTimer) clearInterval(pumpTimer);
-    pumpTimer = null;
-  }
-
-  // --- FIRING LOGIC (MOTOR C ONLY ON LMB / BUTTON / SPACE) ---
+  // --- FIRING LOGIC (MOTOR C, UP TO 6 TURNS, ZERO OVERSHOOT) ---
   async function prepareStartAngle() {
     if (!connected || isFiring) return;
     const startDeg = Number($('cStartDeg').value) || 0;
-    const diff = startDeg - currentC;
-    if (diff !== 0) {
-      await moveMotorStep(PORT_C, diff, 100);
-      currentC = startDeg;
+    const diff = startDeg - realAngles.C;
+    if (Math.abs(diff) >= 2) {
+      await moveMotorStep(PORT_C, diff, 50, 20);
     }
   }
 
@@ -389,21 +518,25 @@
 
     try {
       const startDeg = Number($('cStartDeg').value) || 0;
-      const turnDeg = Math.abs(Number($('cTurnDeg').value) || 360);
+      const turnDeg = clamp(Math.abs(Number($('cTurnDeg').value) || 360), 1, 2160);
       const dir = Number($('cDir').value) || 1;
+      const firePower = Number($('cSpeed').value) || 100;
 
-      const prepDiff = startDeg - currentC;
-      if (prepDiff !== 0) {
-        await moveMotorStep(PORT_C, prepDiff, 100);
-        currentC = startDeg;
-        await new Promise(r => setTimeout(r, Math.max(80, Math.abs(prepDiff) * 2)));
+      // 1. Align to exact start angle if needed
+      const prepDiff = startDeg - realAngles.C;
+      if (Math.abs(prepDiff) >= 3) {
+        await moveMotorStep(PORT_C, prepDiff, 60, 20);
+        await new Promise(r => setTimeout(r, Math.max(120, Math.abs(prepDiff) * 2.5)));
       }
 
+      // 2. Execute exact firing degrees with 65° smooth deceleration at the end
+      // This prevents the 1.5-turn inertia overshoot!
       const delta = turnDeg * dir;
-      await moveMotorStep(PORT_C, delta, 100);
-      currentC += delta;
+      await moveMotorStep(PORT_C, delta, firePower, 65);
 
-      await new Promise(r => setTimeout(r, Math.max(250, turnDeg * 1.1)));
+      // Lock button until motor finishes physical rotation
+      const estTimeMs = Math.max(300, (turnDeg / (firePower * 8)) * 1000 + 180);
+      await new Promise(r => setTimeout(r, estTimeMs));
     } catch (e) {
       console.error('Помилка пострілу:', e);
     } finally {
@@ -413,34 +546,41 @@
     }
   }
 
-  // --- UI & MOUSE MAPPING ---
+  // --- UI & TELEMETRY UPDATES ---
+  function updateTelemetryUI() {
+    $('realA').textContent = `${Math.round(realAngles.A)}°`;
+    $('realB').textContent = `${Math.round(realAngles.B)}°`;
+    $('realC').textContent = `${Math.round(realAngles.C)}°`;
+    $('realCTurns').textContent = `${(realAngles.C / 360).toFixed(2)} об.`;
+    $('targetAVal').textContent = `${Math.round(targetPan)}°`;
+    $('targetBVal').textContent = `${Math.round(targetTilt)}°`;
+  }
+
   function setStatus(text, on = false) {
     $('statusText').textContent = text;
     $('statusDot').classList.toggle('on', on);
   }
 
   function setButtons() {
-    enableBtn.disabled = !connected;
-    fireBtn.disabled = !connected;
-    stopBtn.disabled = !connected;
-    disconnectBtn.disabled = !connected;
-    centerBtn.disabled = !connected;
-    prepCBtn.disabled = !connected;
-    zeroCBtn.disabled = !connected;
+    const dis = !connected;
+    enableBtn.disabled = dis;
+    fireBtn.disabled = dis || isFiring;
+    stopBtn.disabled = dis;
+    disconnectBtn.disabled = dis;
+    centerBtn.disabled = dis;
+    zeroAllBtn.disabled = dis;
+    prepCBtn.disabled = dis;
+    $('zeroABtn').disabled = dis;
+    $('zeroBBtn').disabled = dis;
+    $('zeroCBtn').disabled = dis;
+    document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis);
 
-    enableBtn.textContent = mouseEnabled ? 'Мишка активна' : 'Увімкнути мишку';
+    enableBtn.textContent = mouseEnabled ? 'Мишка активна (мотори утримуються)' : 'Увімкнути мишку';
     enableBtn.classList.toggle('primary', mouseEnabled);
     stage.classList.toggle('paused', !mouseEnabled);
     $('stageHint').textContent = mouseEnabled
       ? 'РУХ МИШІ — НАВЕДЕННЯ (A/B) • ЛКМ — ВОГОНЬ (C) • ESC — STOP'
-      : 'Підключи EV3 та увімкни керування мишкою';
-  }
-
-  function updateReadouts(spdA = 0, spdB = 0) {
-    $('panValue').textContent = `${Math.round(commandedPan)}°`;
-    $('tiltValue').textContent = `${Math.round(commandedTilt)}°`;
-    $('speedAVal').textContent = `${spdA}%`;
-    $('speedBVal').textContent = `${spdB}%`;
+      : 'Коли мишка вимкнена, мотори вільні — можна крутити руками для заміру кутів';
   }
 
   function handleMouseMove(event) {
@@ -463,15 +603,16 @@
 
     targetPan = minA + nx * (maxA - minA);
     targetTilt = minB + ny * (maxB - minB);
+    updateTelemetryUI();
   }
 
-  async function emergencyStop(message = 'Зупинено') {
+  async function emergencyStop(message = 'Зупинено (мотори вільні)') {
     mouseEnabled = false;
-    stopPump();
-    targetPan = commandedPan;
-    targetTilt = commandedTilt;
-    try { await stopAllMotors(); } catch {}
-    updateReadouts(0, 0);
+    if (pumpTimer) { clearInterval(pumpTimer); pumpTimer = null; }
+    // brake = 0 releases motors so user can manually adjust them by hand
+    try { await stopMotors(MOTOR_MASK_ALL, 0); } catch {}
+    $('spdAVal').textContent = '0%';
+    $('spdBVal').textContent = '0%';
     setStatus(message, connected);
     setButtons();
   }
@@ -489,33 +630,19 @@
       writer = port.writable.getWriter();
       connected = true;
       mouseEnabled = false;
-      targetPan = commandedPan = 0;
-      targetTilt = commandedTilt = 0;
-      currentC = 0;
 
-      await stopAllMotors();
-      await clearMotorCounts();
+      void startReadingLoop();
+      await stopMotors(MOTOR_MASK_ALL, 0);
+      await clearEncoders(MOTOR_MASK_ALL);
 
-      setStatus('EV3 підключено', true);
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => { void pollEncoders(); }, 100);
+
+      setStatus('EV3 підключено (телеметрія активна)', true);
       setButtons();
-      updateReadouts(0, 0);
-
-      if (!window.__ev3DisconnectBound) {
-        navigator.serial.addEventListener('disconnect', (e) => {
-          if (e.target !== port) return;
-          void emergencyStop('Зв’язок втрачено');
-          connected = false;
-          writer = null;
-          port = null;
-          setButtons();
-        });
-        window.__ev3DisconnectBound = true;
-      }
     } catch (error) {
       console.error(error);
       setStatus('Помилка підключення');
-      if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
-      if (port) { try { await port.close(); } catch {} port = null; }
       connected = false;
       setButtons();
     }
@@ -524,28 +651,35 @@
   async function disconnect() {
     await emergencyStop('EV3 від’єднано');
     connected = false;
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (reader) { try { await reader.cancel(); } catch {} reader = null; }
     if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
     if (port) { try { await port.close(); } catch {} port = null; }
     setStatus('Не підключено');
     setButtons();
   }
 
-  // --- EVENT LISTENERS ---
+  // --- EVENTS ---
   connectBtn.addEventListener('click', () => { void connect(); });
   disconnectBtn.addEventListener('click', () => { void disconnect(); });
   stopBtn.addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
   fireBtn.addEventListener('click', () => { void fireShot(); });
   prepCBtn.addEventListener('click', () => { void prepareStartAngle(); });
-  zeroCBtn.addEventListener('click', () => { currentC = 0; });
+
+  zeroAllBtn.addEventListener('click', () => { void clearEncoders(MOTOR_MASK_ALL); targetPan = 0; targetTilt = 0; });
+  $('zeroABtn').addEventListener('click', () => { void clearEncoders(PORT_A); targetPan = 0; });
+  $('zeroBBtn').addEventListener('click', () => { void clearEncoders(PORT_B); targetTilt = 0; });
+  $('zeroCBtn').addEventListener('click', () => { void clearEncoders(PORT_C); });
 
   enableBtn.addEventListener('click', () => {
     if (!connected) return;
     mouseEnabled = !mouseEnabled;
     if (mouseEnabled) {
-      setStatus('Керування активне', true);
-      startPump();
+      setStatus('Керування мишкою активне', true);
+      if (pumpTimer) clearInterval(pumpTimer);
+      pumpTimer = setInterval(() => { void pump(); }, 40);
     } else {
-      void emergencyStop('Мишку вимкнено');
+      void emergencyStop('Мишку вимкнено (мотори вільні)');
     }
     setButtons();
   });
@@ -555,16 +689,18 @@
     targetTilt = 0;
     reticle.style.left = '50%';
     reticle.style.top = '50%';
-    if (mouseEnabled) startPump();
+    updateTelemetryUI();
+    if (!mouseEnabled && connected) {
+      void moveMotorStep(PORT_A, -realAngles.A, 50, 10);
+      void moveMotorStep(PORT_B, -realAngles.B, 50, 10);
+    }
   });
 
-  // Mouse move ONLY updates A & B targets
   stage.addEventListener('pointermove', (e) => {
     if (!mouseEnabled) return;
     handleMouseMove(e);
   });
 
-  // Left Mouse Button (button === 0) triggers Motor C fire
   stage.addEventListener('mousedown', (e) => {
     if (e.button === 0 && connected) {
       e.preventDefault();
@@ -573,16 +709,15 @@
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'Escape') {
-      void emergencyStop('Аварійна зупинка — ESC');
-    } else if (e.code === 'Space' && connected && document.activeElement.tagName !== 'INPUT') {
+    if (e.code === 'Escape') void emergencyStop('Аварійна зупинка — ESC');
+    else if (e.code === 'Space' && connected && document.activeElement.tagName !== 'INPUT') {
       e.preventDefault();
       void fireShot();
     }
   });
 
   window.addEventListener('pagehide', () => {
-    if (writer) void stopAllMotors().catch(() => {});
+    if (writer) void stopMotors(MOTOR_MASK_ALL, 0).catch(() => {});
   });
 
   loadSettings();
