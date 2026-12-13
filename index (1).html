@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a0d12">
+  <title>EV3 Pan-Tilt Control</title>
+  <style>
+    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--panel2:#0d131b;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#ffc66d}
+    *{box-sizing:border-box}
+    body{margin:0;background:radial-gradient(900px 500px at 50% -180px,#16304a 0%,transparent 70%),var(--bg);color:var(--text);font:15px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    .app{max-width:1180px;margin:0 auto;padding:24px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.08em}
+    .logo{width:38px;height:38px;border:1px solid #37618a;border-radius:11px;display:grid;place-items:center;color:var(--blue);background:#102033;font-size:13px}
+    .brand small{display:block;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.16em;margin-top:2px}
+    .status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+    .dot{width:8px;height:8px;border-radius:50%;background:#64748b;box-shadow:0 0 0 4px #64748b22}
+    .dot.on{background:var(--green);box-shadow:0 0 0 4px #43d6a022}
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+    button{border:1px solid var(--line);border-radius:10px;background:#17212d;color:var(--text);padding:11px 15px;font:inherit;font-weight:700;cursor:pointer;transition:.15s ease}
+    button:hover:not(:disabled){border-color:#4779a8;transform:translateY(-1px)}
+    button:disabled{opacity:.42;cursor:not-allowed}
+    .primary{background:#1b5b93;border-color:#317fc0}
+    .danger{background:#351a22;border-color:#793543;color:#ffdce1}
+    .quiet{background:transparent}
+    .layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,.8fr);gap:16px;align-items:start}
+    .panel{background:linear-gradient(180deg,#121a24,#0e141c);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 50px #0003}
+    .panelHead{display:flex;align-items:center;justify-content:space-between;padding:15px 17px;border-bottom:1px solid var(--line)}
+    .panelHead strong{font-size:13px;letter-spacing:.09em}
+    .panelHead span{color:var(--muted);font-size:12px}
+    .stageWrap{padding:16px}
+    .stage{position:relative;width:100%;aspect-ratio:16/10;min-height:310px;max-height:540px;overflow:hidden;border:1px solid #38506a;border-radius:12px;background:linear-gradient(135deg,#0e1a28,#0b1119 55%,#101a25);cursor:crosshair;touch-action:none;user-select:none}
+    .stage:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#6ea4d01a 1px,transparent 1px),linear-gradient(90deg,#6ea4d01a 1px,transparent 1px);background-size:32px 32px;pointer-events:none}
+    .stage:after{content:"";position:absolute;inset:7% 8%;border:1px solid #83acd22c;border-radius:5px;pointer-events:none}
+    .horizon{position:absolute;left:8%;right:8%;top:50%;height:1px;background:#8bb8df25}
+    .vline{position:absolute;top:7%;bottom:7%;left:50%;width:1px;background:#8bb8df25}
+    .centerMark{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid #a7c5e75c;border-radius:50%;pointer-events:none}
+    .centerMark:before,.centerMark:after{content:"";position:absolute;background:#b5d8f65c}
+    .centerMark:before{width:30px;height:1px;left:-7px;top:8px}.centerMark:after{height:30px;width:1px;left:8px;top:-7px}
+    .reticle{position:absolute;left:50%;top:50%;width:72px;height:48px;transform:translate(-50%,-50%);border:1.5px solid var(--blue);border-radius:5px;box-shadow:0 0 20px #55a8ff28,inset 0 0 16px #55a8ff10;pointer-events:none;transition:border-color .15s}
+    .reticle:before,.reticle:after{content:"";position:absolute;background:var(--blue)}
+    .reticle:before{width:14px;height:1px;left:50%;top:50%;transform:translate(-50%,-50%)}
+    .reticle:after{height:14px;width:1px;left:50%;top:50%;transform:translate(-50%,-50%)}
+    .reticle i{position:absolute;width:5px;height:5px;border-color:#9bd0ff;border-style:solid}
+    .reticle i:nth-child(1){left:-1px;top:-1px;border-width:1px 0 0 1px}.reticle i:nth-child(2){right:-1px;top:-1px;border-width:1px 1px 0 0}.reticle i:nth-child(3){left:-1px;bottom:-1px;border-width:0 0 1px 1px}.reticle i:nth-child(4){right:-1px;bottom:-1px;border-width:0 1px 1px 0}
+    .stage.paused .reticle{border-color:#8293a6;box-shadow:none}.stage.paused .reticle:before,.stage.paused .reticle:after{background:#8293a6}
+    .stageLabel{position:absolute;z-index:2;left:13px;top:12px;color:#b9d5ef;font-size:10px;font-weight:800;letter-spacing:.16em;pointer-events:none}
+    .stageHint{position:absolute;z-index:2;left:13px;bottom:12px;color:#8fa8bf;font-size:11px;pointer-events:none}
+    .coords{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+    .metric{background:#0b1118;border:1px solid #202c39;border-radius:9px;padding:9px 10px;min-width:0}
+    .metric label{display:block;color:var(--muted);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+    .metric strong{display:block;margin-top:3px;font-size:17px;font-variant-numeric:tabular-nums}
+    .side{display:grid;gap:14px}
+    .card{padding:16px}
+    .card h2{font-size:13px;margin:0 0 13px;letter-spacing:.08em}
+    .info{font-size:13px;color:var(--muted);margin:0}
+    .readout{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+    .readout .metric strong{font-size:20px}
+    .controlRow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;font-size:13px}
+    .controlRow label{color:#cbd7e4}
+    input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px}
+    input[type=range]{width:100%;accent-color:var(--blue);margin:12px 0 2px}
+    .rangeMeta{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
+    .warning{margin-top:14px;padding:11px 12px;border:1px solid #71552c;background:#2b2114;border-radius:10px;color:#f6d8a7;font-size:12px}
+    .footer{color:#7f91a4;font-size:11px;margin:18px 2px 0;line-height:1.6}
+    code{color:#b9dcff;background:#0a121c;border:1px solid #223447;border-radius:5px;padding:1px 5px}
+    @media(max-width:850px){.layout{grid-template-columns:1fr}.app{padding:15px}.stage{min-height:260px}}
+    @media(max-width:520px){header{align-items:flex-start;flex-direction:column}.coords{grid-template-columns:repeat(2,1fr)}.toolbar button{flex:1}.stage{min-height:230px}.panelHead{gap:10px;flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand"><div class="logo">EV3</div><div>CAMERA PAN / TILT<small>WEB SERIAL CONTROL</small></div></div>
+      <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
+    </header>
+
+    <div class="toolbar">
+      <button class="primary" id="connectBtn">Підключити EV3</button>
+      <button id="enableBtn" disabled>Увімкнути мишку</button>
+      <button class="danger" id="stopBtn" disabled>STOP</button>
+      <button class="quiet" id="disconnectBtn" disabled>Від'єднати</button>
+    </div>
+
+    <div class="layout">
+      <section class="panel">
+        <div class="panelHead"><strong>ВІРТУАЛЬНЕ ВІКНО КАМЕРИ</strong><span>Рухай курсор усередині прямокутника</span></div>
+        <div class="stageWrap">
+          <div class="stage paused" id="stage" aria-label="Поле керування камерою">
+            <div class="stageLabel">LIVE VIEW • PAN / TILT</div>
+            <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
+            <div class="reticle" id="reticle"><i></i><i></i><i></i><i></i></div>
+            <div class="stageHint" id="stageHint">Підключи EV3 та увімкни керування мишкою</div>
+          </div>
+          <div class="coords">
+            <div class="metric"><label>Координата X</label><strong id="xValue">0.00</strong></div>
+            <div class="metric"><label>Координата Y</label><strong id="yValue">0.00</strong></div>
+            <div class="metric"><label>Поворот PAN</label><strong id="panValue">0°</strong></div>
+            <div class="metric"><label>Нахил TILT</label><strong id="tiltValue">0°</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <section class="panel card">
+          <h2>СТАН ПІДКЛЮЧЕННЯ</h2>
+          <p class="info" id="connectionInfo">Підключення відбувається через Bluetooth Classic SPP у Chrome. Спочатку спари EV3 з комп'ютером у налаштуваннях Bluetooth.</p>
+          <div class="readout">
+            <div class="metric"><label>Мотор PAN</label><strong>A</strong></div>
+            <div class="metric"><label>Мотор TILT</label><strong>B</strong></div>
+          </div>
+          <p class="info">Порт C та мотор запуску сторінка не використовує.</p>
+        </section>
+
+        <section class="panel card">
+          <h2>НАЛАШТУВАННЯ</h2>
+          <div class="controlRow"><label for="range">Максимальний кут</label><strong id="rangeLabel">20°</strong></div>
+          <input id="range" type="range" min="5" max="20" step="1" value="20">
+          <div class="rangeMeta"><span>5°</span><span>20°</span></div>
+          <div class="controlRow"><label for="reverseX">Інвертувати PAN</label><input id="reverseX" type="checkbox"></div>
+          <div class="controlRow"><label for="reverseY">Інвертувати TILT</label><input id="reverseY" type="checkbox"></div>
+          <div class="controlRow"><label for="speed">Швидкість</label><strong id="speedLabel">10%</strong></div>
+          <input id="speed" type="range" min="5" max="15" step="1" value="10">
+          <div class="rangeMeta"><span>Повільно</span><span>Швидше</span></div>
+          <button id="centerBtn" style="width:100%;margin-top:14px" disabled>Повернути в центр</button>
+        </section>
+
+        <section class="panel card">
+          <h2>КЕРУВАННЯ</h2>
+          <p class="info">Коли мишка активна, прямокутник-приціл рухається на екрані, а мотори A і B повільно повторюють його координати. ESC — зупинити мотори.</p>
+          <div class="warning">Використовуй цю сторінку тільки для окремого макета панорамування камери, не для наведення чи запуску бластера. Перед підключенням механічно вистав обидві осі по центру.</div>
+        </section>
+      </aside>
+    </div>
+    <p class="footer">Примітка: координати на сторінці показують задане положення, а не зчитані енкодери EV3. При підключенні сторінка вважає, що механізм уже стоїть по центру. Керування доступне в Chrome/Edge на комп'ютері через HTTPS або localhost.</p>
+  </main>
+
+<script>
+(() => {
+  'use strict';
+
+  // EV3 direct-command protocol over Bluetooth SPP.
+  // Only output ports A (PAN) and B (TILT) are addressed. Port C is never commanded.
+  const PORT_A = 0x01;
+  const PORT_B = 0x02;
+  const MOTOR_MASK_AB = PORT_A | PORT_B;
+  const OP_OUTPUT_STOP = 0xA3;
+  const OP_OUTPUT_STEP_SPEED = 0xAE;
+
+  const $ = (id) => document.getElementById(id);
+  const connectBtn = $('connectBtn');
+  const enableBtn = $('enableBtn');
+  const stopBtn = $('stopBtn');
+  const disconnectBtn = $('disconnectBtn');
+  const centerBtn = $('centerBtn');
+  const stage = $('stage');
+  const reticle = $('reticle');
+  const rangeInput = $('range');
+  const speedInput = $('speed');
+
+  let port = null;
+  let writer = null;
+  let messageCounter = 1;
+  let connected = false;
+  let mouseEnabled = false;
+  let pumpTimer = null;
+  let pumpBusy = false;
+  let targetPan = 0;
+  let targetTilt = 0;
+  let commandedPan = 0;
+  let commandedTilt = 0;
+  let maxAngle = Number(rangeInput.value);
+  let speedPercent = Number(speedInput.value);
+
+  function setStatus(text, on = false) {
+    $('statusText').textContent = text;
+    $('statusDot').classList.toggle('on', on);
+  }
+
+  function setButtons() {
+    enableBtn.disabled = !connected;
+    stopBtn.disabled = !connected;
+    disconnectBtn.disabled = !connected;
+    centerBtn.disabled = !connected;
+    enableBtn.textContent = mouseEnabled ? 'Мишка активна' : 'Увімкнути мишку';
+    enableBtn.classList.toggle('primary', mouseEnabled);
+    stage.classList.toggle('paused', !mouseEnabled);
+    $('stageHint').textContent = mouseEnabled
+      ? 'РУХАЙ МИШКОЮ • ESC — STOP'
+      : 'Підключи EV3 та увімкни керування мишкою';
+  }
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  // Encode EV3 signed/unsigned 16-bit little-endian constants (LC2).
+  function lc2(value) {
+    const v = value & 0xFFFF;
+    return [0x82, v & 0xFF, (v >> 8) & 0xFF];
+  }
+
+  // EV3 packet: length(2), message counter(2), direct-command/no-reply(0x80), globals/locals(0,0), bytecode.
+  function makePacket(bytecode) {
+    const counter = messageCounter++ & 0xFFFF;
+    const body = [counter & 0xFF, (counter >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
+    const packet = new Uint8Array(body.length + 2);
+    packet[0] = body.length & 0xFF;
+    packet[1] = (body.length >> 8) & 0xFF;
+    packet.set(body, 2);
+    return packet;
+  }
+
+  async function writeCommand(bytecode) {
+    if (!writer) throw new Error('EV3 не підключено');
+    await writer.write(makePacket(bytecode));
+  }
+
+  async function stopMotorsAB() {
+    if (!writer) return;
+    // opOUTPUT_STOP, layer 0, motor mask A+B, brake=1.
+    await writeCommand([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_AB, 0x01]);
+  }
+
+  async function stepMotor(portMask, deltaDegrees) {
+    const degrees = Math.min(2, Math.max(1, Math.round(Math.abs(deltaDegrees))));
+    const direction = deltaDegrees >= 0 ? 1 : -1;
+    const speed = direction * speedPercent;
+    // OUTPUT_STEP_SPEED: layer, ports, speed(LC1), ramp-up=0, step2=degrees, step3=0, brake=1.
+    await writeCommand([
+      OP_OUTPUT_STEP_SPEED,
+      0x00,
+      portMask,
+      0x81, speed & 0xFF,
+      0x00,
+      ...lc2(degrees),
+      ...lc2(0),
+      0x01
+    ]);
+  }
+
+  async function pump() {
+    if (!mouseEnabled || !writer || pumpBusy) return;
+    pumpBusy = true;
+    try {
+      const panDiff = targetPan - commandedPan;
+      const tiltDiff = targetTilt - commandedTilt;
+      if (Math.abs(panDiff) >= 1) {
+        const step = Math.sign(panDiff) * Math.min(2, Math.abs(panDiff));
+        await stepMotor(PORT_A, step);
+        commandedPan = clamp(commandedPan + step, -maxAngle, maxAngle);
+      }
+      if (Math.abs(tiltDiff) >= 1) {
+        const step = Math.sign(tiltDiff) * Math.min(2, Math.abs(tiltDiff));
+        await stepMotor(PORT_B, step);
+        commandedTilt = clamp(commandedTilt + step, -maxAngle, maxAngle);
+      }
+      updateReadouts();
+    } catch (error) {
+      console.error(error);
+      await emergencyStop('Помилка зв’язку — STOP');
+    } finally {
+      pumpBusy = false;
+    }
+  }
+
+  function updateReadouts() {
+    $('panValue').textContent = `${commandedPan.toFixed(0)}°`;
+    $('tiltValue').textContent = `${commandedTilt.toFixed(0)}°`;
+  }
+
+  function startPump() {
+    if (pumpTimer) clearInterval(pumpTimer);
+    pumpTimer = setInterval(() => { void pump(); }, 85);
+  }
+
+  function stopPump() {
+    if (pumpTimer) clearInterval(pumpTimer);
+    pumpTimer = null;
+  }
+
+  async function emergencyStop(message = 'Зупинено') {
+    mouseEnabled = false;
+    stopPump();
+    targetPan = commandedPan;
+    targetTilt = commandedTilt;
+    try { await stopMotorsAB(); } catch (error) { console.warn(error); }
+    setStatus(message, connected);
+    setButtons();
+  }
+
+  function placeReticle(event) {
+    const rect = stage.getBoundingClientRect();
+    const px = clamp(event.clientX - rect.left, 0, rect.width);
+    const py = clamp(event.clientY - rect.top, 0, rect.height);
+    reticle.style.left = `${px}px`;
+    reticle.style.top = `${py}px`;
+
+    const nx = (px / rect.width) * 2 - 1;
+    const ny = (py / rect.height) * 2 - 1;
+    $('xValue').textContent = nx.toFixed(2);
+    $('yValue').textContent = ny.toFixed(2);
+
+    const signX = $('reverseX').checked ? -1 : 1;
+    const signY = $('reverseY').checked ? -1 : 1;
+    targetPan = clamp(nx * maxAngle * signX, -maxAngle, maxAngle);
+    targetTilt = clamp(-ny * maxAngle * signY, -maxAngle, maxAngle);
+  }
+
+  async function connect() {
+    if (!('serial' in navigator)) {
+      alert('Web Serial API недоступний. Відкрий сторінку в Chrome або Edge на комп’ютері через HTTPS чи localhost.');
+      return;
+    }
+    try {
+      setStatus('Очікуємо вибір EV3…');
+      // Pair the EV3 in macOS Bluetooth settings first. No filters lets Chrome show SPP devices.
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      connected = true;
+      mouseEnabled = false;
+      targetPan = commandedPan = 0;
+      targetTilt = commandedTilt = 0;
+      await stopMotorsAB();
+      setStatus('EV3 підключено', true);
+      $('connectionInfo').textContent = 'Bluetooth SPP підключено. Перед увімкненням мишки перевір, що камера-макет стоїть по центру.';
+      setButtons();
+      updateReadouts();
+      // The Web Serial disconnect event is dispatched on navigator.serial.
+      // Keep this listener global and ignore disconnects from other serial devices.
+      if (!window.__ev3DisconnectListenerInstalled) {
+        navigator.serial.addEventListener('disconnect', (event) => {
+          if (event.target !== port) return;
+          void emergencyStop('Зв’язок втрачено');
+          connected = false;
+          writer = null;
+          port = null;
+          setButtons();
+        });
+        window.__ev3DisconnectListenerInstalled = true;
+      }
+    } catch (error) {
+      console.error(error);
+      setStatus('Не вдалося підключитися');
+      if (writer) { try { writer.releaseLock(); } catch {} }
+      writer = null;
+      if (port) { try { await port.close(); } catch {} }
+      port = null;
+      connected = false;
+      setButtons();
+      $('connectionInfo').textContent = error?.message || 'Перевір Bluetooth-пару та повтори підключення.';
+    }
+  }
+
+  async function disconnect() {
+    await emergencyStop('EV3 від’єднано');
+    connected = false;
+    stopPump();
+    if (writer) {
+      try { writer.releaseLock(); } catch {}
+      writer = null;
+    }
+    if (port) {
+      try { await port.close(); } catch (error) { console.warn(error); }
+      port = null;
+    }
+    setStatus('Не підключено');
+    $('connectionInfo').textContent = 'Підключення відбувається через Bluetooth Classic SPP у Chrome. Спочатку спари EV3 з комп’ютером у налаштуваннях Bluetooth.';
+    setButtons();
+  }
+
+  connectBtn.addEventListener('click', () => { void connect(); });
+  enableBtn.addEventListener('click', () => {
+    if (!connected) return;
+    mouseEnabled = !mouseEnabled;
+    if (mouseEnabled) {
+      setStatus('Керування мишкою активне', true);
+      startPump();
+    } else {
+      void emergencyStop('Мишку вимкнено');
+    }
+    setButtons();
+  });
+  stopBtn.addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
+  disconnectBtn.addEventListener('click', () => { void disconnect(); });
+  centerBtn.addEventListener('click', () => {
+    targetPan = 0;
+    targetTilt = 0;
+    // Move the on-screen reticle back to the center as well.
+    reticle.style.left = '50%';
+    reticle.style.top = '50%';
+    $('xValue').textContent = '0.00';
+    $('yValue').textContent = '0.00';
+    if (mouseEnabled) startPump();
+  });
+
+  stage.addEventListener('pointermove', (event) => {
+    if (!mouseEnabled) return;
+    placeReticle(event);
+  });
+  stage.addEventListener('pointerdown', (event) => {
+    if (!mouseEnabled) return;
+    stage.setPointerCapture?.(event.pointerId);
+    placeReticle(event);
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') void emergencyStop('Аварійна зупинка — ESC');
+  });
+  window.addEventListener('pagehide', () => {
+    // Best-effort stop when the tab is closed or navigated away.
+    if (writer) void stopMotorsAB().catch(() => {});
+  });
+
+  rangeInput.addEventListener('input', () => {
+    maxAngle = Number(rangeInput.value);
+    $('rangeLabel').textContent = `${maxAngle}°`;
+    targetPan = clamp(targetPan, -maxAngle, maxAngle);
+    targetTilt = clamp(targetTilt, -maxAngle, maxAngle);
+  });
+  speedInput.addEventListener('input', () => {
+    speedPercent = Number(speedInput.value);
+    $('speedLabel').textContent = `${speedPercent}%`;
+  });
+
+  if (!('serial' in navigator)) {
+    $('connectionInfo').textContent = 'Цей браузер не підтримує Web Serial. Використай актуальний Chrome або Edge на комп’ютері та відкрий сторінку через HTTPS чи localhost.';
+    connectBtn.disabled = true;
+  }
+  setButtons();
+})();
+</script>
+</body>
+</html>
