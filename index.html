@@ -38,7 +38,7 @@
     .horizon{position:absolute;left:8%;right:8%;top:50%;height:1px;background:#8bb8df25}
     .vline{position:absolute;top:7%;bottom:7%;left:50%;width:1px;background:#8bb8df25}
     .centerMark{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid #a7c5e75c;border-radius:50%;pointer-events:none}
-    .reticle{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);border:1.5px solid var(--blue);border-radius:50%;box-shadow:0 0 20px #55a8ff28,inset 0 0 16px #55a8ff10;pointer-events:none;transition:border-color .1s, transform .05s}
+    .reticle{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);border:1.5px solid var(--blue);border-radius:50%;box-shadow:0 0 20px #55a8ff28,inset 0 0 16px #55a8ff10;pointer-events:none;transition:border-color .1s}
     .reticle:before,.reticle:after{content:"";position:absolute;background:var(--blue)}
     .reticle:before{width:16px;height:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
     .reticle:after{height:16px;width:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
@@ -62,7 +62,6 @@
     .controlRow label{color:#cbd7e4}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
     input[type=range]{width:100%;accent-color:var(--blue);margin:8px 0 2px}
-    .badge{font-size:11px;padding:2px 6px;border-radius:5px;background:#162436;color:var(--blue);border:1px solid #284363}
     @media(max-width:880px){.layout{grid-template-columns:1fr}}
   </style>
 </head>
@@ -71,7 +70,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET CONTROL SYSTEM<small>WEB SERIAL • HIGH SPEED • COOKIE SYNC</small></div>
+        <div>TURRET CONTROL SYSTEM<small>WEB SERIAL • DYNAMIC SPEED • COOKIE SYNC</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -79,7 +78,7 @@
     <div class="toolbar">
       <button class="primary" id="connectBtn">Підключити EV3</button>
       <button id="enableBtn" disabled>Увімкнути мишку</button>
-      <button class="fire" id="fireBtn" disabled>ПОСТРІЛ (Пробіл / ЛКМ)</button>
+      <button class="fire" id="fireBtn" disabled>ВОГОНЬ — МОТОР C (ЛКМ)</button>
       <button id="centerBtn" disabled>В центр (0°)</button>
       <button class="danger" id="stopBtn" disabled>STOP (ESC)</button>
       <button class="quiet" id="disconnectBtn" disabled>Від'єднати</button>
@@ -89,20 +88,20 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ НАВЕДЕННЯ (МОТОРИ A + B)</strong>
-          <span>Клік мишкою або Пробіл — постріл</span>
+          <span>Рух миші — наведення • ЛКМ — вогонь (Мотор C)</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">TURRET OPTICS • MAX SPEED</div>
+            <div class="stageLabel">TURRET OPTICS • ADAPTIVE VELOCITY</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Підключи EV3 та увімкни керування мишкою</div>
           </div>
           <div class="coords">
-            <div class="metric"><label>Ціль PAN (A)</label><strong id="targetPanVal">0°</strong></div>
-            <div class="metric"><label>Поточний PAN (A)</label><strong id="panValue">0°</strong></div>
-            <div class="metric"><label>Ціль TILT (B)</label><strong id="targetTiltVal">0°</strong></div>
-            <div class="metric"><label>Поточний TILT (B)</label><strong id="tiltValue">0°</strong></div>
+            <div class="metric"><label>Мотор A (PAN)</label><strong id="panValue">0°</strong></div>
+            <div class="metric"><label>Швидкість A</label><strong id="speedAVal">0%</strong></div>
+            <div class="metric"><label>Мотор B (TILT)</label><strong id="tiltValue">0°</strong></div>
+            <div class="metric"><label>Швидкість B</label><strong id="speedBVal">0%</strong></div>
           </div>
         </div>
       </section>
@@ -110,7 +109,7 @@
       <aside class="side">
         <!-- НАСТРОЙКИ МОТОРОВ A И B -->
         <section class="panel card">
-          <h2>1. Межі та швидкість (Мотори A і B)</h2>
+          <h2>1. Межі та чутливість (Мотори A і B)</h2>
           <div class="grid2">
             <div class="field">
               <label for="minA">Мотор A (PAN) Мін (°)</label>
@@ -131,10 +130,10 @@
           </div>
 
           <div class="controlRow">
-            <label for="speed">Швидкість наведення (A / B)</label>
+            <label for="speed">Макс. ліміт швидкості (A / B)</label>
             <strong id="speedLabel">100%</strong>
           </div>
-          <input id="speed" type="range" min="10" max="100" step="5" value="100">
+          <input id="speed" type="range" min="20" max="100" step="5" value="100">
 
           <div class="controlRow">
             <label for="reverseX">Інвертувати вісь X (Мотор A)</label>
@@ -148,11 +147,11 @@
 
         <!-- НАСТРОЙКИ СТРЕЛЬБЫ (МОТОР C) -->
         <section class="panel card">
-          <h2>2. Механізм стрільби (Мотор C)</h2>
+          <h2>2. Вогонь — Мотор C (ЛКМ)</h2>
           <div class="grid2">
             <div class="field">
               <label for="cStartDeg">Початковий градус взводу</label>
-              <input id="cStartDeg" type="number" value="0" step="1" title="Зміщення від поточного нуля перед пострілом">
+              <input id="cStartDeg" type="number" value="0" step="1">
             </div>
             <div class="field">
               <label for="cTurnDeg">Градус провороту (360° = 1 об.)</label>
@@ -160,7 +159,7 @@
             </div>
           </div>
           <div class="field" style="margin-top:10px">
-            <label for="cDir">Напрямок провороту пострілу</label>
+            <label for="cDir">Напрямок провороту</label>
             <select id="cDir">
               <option value="1">Вперед (+ за годинниковою)</option>
               <option value="-1">Назад (- проти годинникової)</option>
@@ -171,7 +170,7 @@
             <button id="zeroCBtn" style="flex:1" disabled>Скинути 0° мотора C</button>
           </div>
           <p style="font-size:11px;color:var(--muted);margin:10px 0 0">
-            Стрільба завжди виконується на максимальній потужності (100%). Всі параметри автоматично зберігаються у Cookies.
+            Повільний рух миші = плавний поворот A/B, різкий рух = 100% швидкість. Натискання ЛКМ запускає мотор C на максимальній швидкості.
           </p>
         </section>
       </aside>
@@ -182,7 +181,6 @@
 (() => {
   'use strict';
 
-  // EV3 Direct Command Opcodes & Port Masks
   const PORT_A = 0x01;
   const PORT_B = 0x02;
   const PORT_C = 0x04;
@@ -193,7 +191,6 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // UI Elements
   const connectBtn = $('connectBtn');
   const enableBtn = $('enableBtn');
   const fireBtn = $('fireBtn');
@@ -205,10 +202,8 @@
   const stage = $('stage');
   const reticle = $('reticle');
 
-  // Settings Elements
   const settingIds = ['minA', 'maxA', 'minB', 'maxB', 'speed', 'reverseX', 'reverseY', 'cStartDeg', 'cTurnDeg', 'cDir'];
 
-  // State
   let port = null;
   let writer = null;
   let messageCounter = 1;
@@ -218,7 +213,6 @@
   let pumpBusy = false;
   let isFiring = false;
 
-  // Coordinates & Angles
   let targetPan = 0;
   let targetTilt = 0;
   let commandedPan = 0;
@@ -270,16 +264,9 @@
     return Math.max(min, Math.min(max, val));
   }
 
-  // 32-bit little-endian constant (LC4) for large degree counts (e.g. > 32767)
   function lc4(value) {
     const v = Math.round(value);
     return [0x83, v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
-  }
-
-  // 16-bit little-endian constant (LC2)
-  function lc2(value) {
-    const v = Math.round(value) & 0xFFFF;
-    return [0x82, v & 0xFF, (v >> 8) & 0xFF];
   }
 
   function makePacket(bytecode) {
@@ -307,7 +294,6 @@
     await writeCommand([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
   }
 
-  // Move motor by relative degrees at given speed (-100..100)
   async function moveMotorStep(portMask, deltaDegrees, speedPct) {
     const degrees = Math.round(Math.abs(deltaDegrees));
     if (degrees === 0) return;
@@ -319,19 +305,19 @@
       0x00,
       portMask,
       0x81, speed & 0xFF,
-      0x00,              // ramp up
-      ...lc4(degrees),   // constant speed steps
-      ...lc4(0),         // ramp down
-      0x01               // brake at end
+      0x00,
+      ...lc4(degrees),
+      ...lc4(0),
+      0x01
     ]);
   }
 
-  // --- TURRET AIMING LOOP (HIGH FREQUENCY) ---
+  // --- ADAPTIVE VELOCITY AIMING LOOP (MOTORS A & B ONLY) ---
   async function pump() {
     if (!mouseEnabled || !writer || pumpBusy) return;
     pumpBusy = true;
     try {
-      const speed = Number($('speed').value) || 100;
+      const maxSpeed = Number($('speed').value) || 100;
       const minA = Number($('minA').value);
       const maxA = Number($('maxA').value);
       const minB = Number($('minB').value);
@@ -342,19 +328,30 @@
 
       const panDiff = clampedTargetA - commandedPan;
       const tiltDiff = clampedTargetB - commandedTilt;
+      const absPan = Math.abs(panDiff);
+      const absTilt = Math.abs(tiltDiff);
 
-      // Step up to 15 degrees per 35ms tick for fast, smooth tracking without buffer overflow
-      if (Math.abs(panDiff) >= 1) {
-        const stepA = Math.sign(panDiff) * Math.min(15, Math.abs(panDiff));
-        await moveMotorStep(PORT_A, stepA, speed);
+      let activeSpeedA = 0;
+      let activeSpeedB = 0;
+
+      // Proportional speed based on mouse displacement:
+      // Small diff (slow mouse) -> low speed (min 12%) & small step
+      // Large diff (fast mouse) -> up to maxSpeed (100%) & larger step
+      if (absPan >= 1) {
+        const stepA = Math.sign(panDiff) * Math.min(18, Math.round(absPan));
+        activeSpeedA = clamp(Math.round(absPan * 6.5), 12, maxSpeed);
+        await moveMotorStep(PORT_A, stepA, activeSpeedA);
         commandedPan += stepA;
       }
-      if (Math.abs(tiltDiff) >= 1) {
-        const stepB = Math.sign(tiltDiff) * Math.min(15, Math.abs(tiltDiff));
-        await moveMotorStep(PORT_B, stepB, speed);
+
+      if (absTilt >= 1) {
+        const stepB = Math.sign(tiltDiff) * Math.min(18, Math.round(absTilt));
+        activeSpeedB = clamp(Math.round(absTilt * 6.5), 12, maxSpeed);
+        await moveMotorStep(PORT_B, stepB, activeSpeedB);
         commandedTilt += stepB;
       }
-      updateReadouts();
+
+      updateReadouts(activeSpeedA, activeSpeedB);
     } catch (error) {
       console.error(error);
       await emergencyStop('Помилка зв’язку — STOP');
@@ -373,7 +370,7 @@
     pumpTimer = null;
   }
 
-  // --- FIRING LOGIC (MOTOR C) ---
+  // --- FIRING LOGIC (MOTOR C ONLY ON LMB / BUTTON / SPACE) ---
   async function prepareStartAngle() {
     if (!connected || isFiring) return;
     const startDeg = Number($('cStartDeg').value) || 0;
@@ -395,21 +392,17 @@
       const turnDeg = Math.abs(Number($('cTurnDeg').value) || 360);
       const dir = Number($('cDir').value) || 1;
 
-      // 1. Move to start angle if not already there
       const prepDiff = startDeg - currentC;
       if (prepDiff !== 0) {
         await moveMotorStep(PORT_C, prepDiff, 100);
         currentC = startDeg;
-        // Brief pause to let motor reach start angle before firing stroke
         await new Promise(r => setTimeout(r, Math.max(80, Math.abs(prepDiff) * 2)));
       }
 
-      // 2. Execute 1 full firing rotation (turnDeg) in specified direction at 100% speed
       const delta = turnDeg * dir;
       await moveMotorStep(PORT_C, delta, 100);
       currentC += delta;
 
-      // Cooldown proportional to rotation time at 100% speed (~1000 deg/sec)
       await new Promise(r => setTimeout(r, Math.max(250, turnDeg * 1.1)));
     } catch (e) {
       console.error('Помилка пострілу:', e);
@@ -439,15 +432,15 @@
     enableBtn.classList.toggle('primary', mouseEnabled);
     stage.classList.toggle('paused', !mouseEnabled);
     $('stageHint').textContent = mouseEnabled
-      ? 'РУХАЙ МИШКОЮ • ЛКМ / ПРОБІЛ — ПОСТРІЛ • ESC — STOP'
+      ? 'РУХ МИШІ — НАВЕДЕННЯ (A/B) • ЛКМ — ВОГОНЬ (C) • ESC — STOP'
       : 'Підключи EV3 та увімкни керування мишкою';
   }
 
-  function updateReadouts() {
-    $('targetPanVal').textContent = `${Math.round(targetPan)}°`;
+  function updateReadouts(spdA = 0, spdB = 0) {
     $('panValue').textContent = `${Math.round(commandedPan)}°`;
-    $('targetTiltVal').textContent = `${Math.round(targetTilt)}°`;
     $('tiltValue').textContent = `${Math.round(commandedTilt)}°`;
+    $('speedAVal').textContent = `${spdA}%`;
+    $('speedBVal').textContent = `${spdB}%`;
   }
 
   function handleMouseMove(event) {
@@ -457,12 +450,11 @@
     reticle.style.left = `${px}px`;
     reticle.style.top = `${py}px`;
 
-    // Normalized 0..1 coordinates
     let nx = px / rect.width;
     let ny = py / rect.height;
 
     if ($('reverseX').checked) nx = 1 - nx;
-    if (!$('reverseY').checked) ny = 1 - ny; // Up = positive tilt by default
+    if (!$('reverseY').checked) ny = 1 - ny;
 
     const minA = Number($('minA').value);
     const maxA = Number($('maxA').value);
@@ -471,7 +463,6 @@
 
     targetPan = minA + nx * (maxA - minA);
     targetTilt = minB + ny * (maxB - minB);
-    updateReadouts();
   }
 
   async function emergencyStop(message = 'Зупинено') {
@@ -480,6 +471,7 @@
     targetPan = commandedPan;
     targetTilt = commandedTilt;
     try { await stopAllMotors(); } catch {}
+    updateReadouts(0, 0);
     setStatus(message, connected);
     setButtons();
   }
@@ -506,7 +498,7 @@
 
       setStatus('EV3 підключено', true);
       setButtons();
-      updateReadouts();
+      updateReadouts(0, 0);
 
       if (!window.__ev3DisconnectBound) {
         navigator.serial.addEventListener('disconnect', (e) => {
@@ -563,19 +555,21 @@
     targetTilt = 0;
     reticle.style.left = '50%';
     reticle.style.top = '50%';
-    updateReadouts();
     if (mouseEnabled) startPump();
   });
 
+  // Mouse move ONLY updates A & B targets
   stage.addEventListener('pointermove', (e) => {
     if (!mouseEnabled) return;
     handleMouseMove(e);
   });
 
-  stage.addEventListener('pointerdown', (e) => {
-    if (!mouseEnabled) return;
-    handleMouseMove(e);
-    if (e.button === 0) void fireShot(); // Left click inside stage fires
+  // Left Mouse Button (button === 0) triggers Motor C fire
+  stage.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && connected) {
+      e.preventDefault();
+      void fireShot();
+    }
   });
 
   window.addEventListener('keydown', (e) => {
@@ -591,7 +585,6 @@
     if (writer) void stopAllMotors().catch(() => {});
   });
 
-  // Init
   loadSettings();
   setButtons();
 })();
