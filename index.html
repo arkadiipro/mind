@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret — 2D Heatmap Aim & Top-Down Room Map</title>
+  <title>EV3 Turret — 2D Heatmap Aim, Sensor Filter & Top-Down Room Map</title>
   <style>
     :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#f5b942;--cyan:#38e2ff}
     *{box-sizing:border-box}
@@ -78,7 +78,7 @@
     .controlRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;font-size:13px}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
     input[type=range]:not(.jog){width:100%;accent-color:var(--blue);margin:6px 0 2px}
-    .logBox{margin-top:10px;padding:8px 10px;border-radius:8px;background:#090e15;border:1px solid #202d3c;color:#9cb3c9;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-height:110px;overflow:auto}
+    .logBox{margin-top:10px;padding:8px 10px;border-radius:8px;background:#090e15;border:1px solid #202d3c;color:#9cb3c9;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-height:130px;overflow:auto}
     @media(max-width:960px){.layout{grid-template-columns:1fr}.motorSliders{grid-template-columns:1fr 1fr}}
     @media(max-width:560px){.motorSliders{grid-template-columns:1fr}}
   </style>
@@ -88,7 +88,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET HEATMAP & ROOM MAP<small>XY AIM HEATMAP • SMOOTH + SHARP EDGES • TOP-DOWN ROOM • SAFE MODE</small></div>
+        <div>TURRET HEATMAP & ROOM MAP<small>XY AIM HEATMAP • SENSOR FILTER • TOP-DOWN ROOM • SAFE MODE</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -97,7 +97,7 @@
       <button class="primary" id="connectBtn">Підключити EV3</button>
       <button class="sound" id="soundBtn" disabled>Тестовий звук</button>
       <button class="calib" id="calibBtn" disabled>Тест</button>
-      <button class="radarBtn" id="scanBtn" disabled>Сканувати X+Y</button>
+      <button class="radarBtn" id="scanBtn">Сканувати X+Y</button>
       <button id="clearMapBtn">Очистити карту</button>
       <button id="enableBtn" disabled>Увімкнути мишку</button>
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ (ЛКМ / Пробіл)</button>
@@ -133,7 +133,7 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ ТА КОЛЬОРОВА КАРТА (X + Y)</strong>
-          <span>Плавні переходи на стінах • різкі межі на предметах</span>
+          <span id="sensorReadout">IN4: — см • Фільтр: медіана 3 замірів</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
@@ -142,7 +142,7 @@
             <div class="stageLabel" id="stageLabel">HEATMAP X+Y • READY</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Підключи EV3 та натисни «Сканувати X+Y» — карта з'явиться прямо тут</div>
+            <div class="stageHint" id="stageHint">Обери режим джерела (Датчик / Демо / Шум) і натисни «Сканувати X+Y»</div>
           </div>
           <div class="paletteBar">
             <span>Близько (20 см)</span>
@@ -178,11 +178,11 @@
             </div>
             <div class="field">
               <label>Мін B (°) <button type="button" class="miniBtn" data-grab="B" data-target="minB">Взяти</button></label>
-              <input id="minB" type="number" value="-30" step="1">
+              <input id="minB" type="number" value="-24" step="1">
             </div>
             <div class="field">
               <label>Макс B (°) <button type="button" class="miniBtn" data-grab="B" data-target="maxB">Взяти</button></label>
-              <input id="maxB" type="number" value="30" step="1">
+              <input id="maxB" type="number" value="24" step="1">
             </div>
           </div>
           <div class="controlRow">
@@ -209,8 +209,17 @@
         </section>
 
         <section class="panel card">
-          <h2>2. Палітра, скан X+Y та стрільба (C)</h2>
+          <h2>2. Джерело, палітра та стрільба (C)</h2>
           <div class="grid2">
+            <div class="field">
+              <label for="sourceMode">Режим сканування</label>
+              <select id="sourceMode">
+                <option value="auto">Авто (EV3 → фолбэк)</option>
+                <option value="sensor">Тільки реальний датчик</option>
+                <option value="demo">Демо-кімната (різні сцени)</option>
+                <option value="noisy">Шум / збій датчика</option>
+              </select>
+            </div>
             <div class="field">
               <label for="paletteSel">Кольорова палітра</label>
               <select id="paletteSel">
@@ -222,9 +231,17 @@
             <div class="field">
               <label for="gridRes">Щільність сітки</label>
               <select id="gridRes">
-                <option value="12x7">Швидко (12 × 7)</option>
-                <option value="16x9" selected>Норма (16 × 9)</option>
-                <option value="22x12">Детально (22 × 12)</option>
+                <option value="12x5">Швидко (12 × 5)</option>
+                <option value="16x7" selected>Норма (16 × 7)</option>
+                <option value="20x9">Детально (20 × 9)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="samplesPerCell">Замірів на точку</label>
+              <select id="samplesPerCell">
+                <option value="1">1 (швидко)</option>
+                <option value="3" selected>3 (медіана)</option>
+                <option value="5">5 (макс. фільтр)</option>
               </select>
             </div>
           </div>
@@ -243,7 +260,7 @@
             <strong id="cSpeedLabel">100%</strong>
           </div>
           <input id="cSpeed" type="range" min="20" max="100" step="5" value="100">
-          <div class="logBox" id="logBox">Готово. Anti-freeze режим увімкнено.</div>
+          <div class="logBox" id="logBox">Готово. Фільтр аномалій і anti-freeze режим увімкнено.</div>
         </section>
       </aside>
     </div>
@@ -259,6 +276,7 @@
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
 
   const OP_SOUND = 0x94;
+  const OP_INPUT_READ = 0x9A;
   const OP_OUTPUT_STOP = 0xA3;
   const OP_OUTPUT_POWER = 0xA4;
   const OP_OUTPUT_START = 0xA6;
@@ -268,11 +286,17 @@
   const settingIds = [
     'freePan360', 'minA', 'maxA', 'minB', 'maxB', 'speed',
     'revA', 'revB', 'reverseX', 'reverseY',
-    'paletteSel', 'gridRes', 'cTurns', 'cTurnDeg', 'cSpeed'
+    'sourceMode', 'paletteSel', 'gridRes', 'samplesPerCell',
+    'cTurns', 'cTurnDeg', 'cSpeed'
   ];
 
   let port = null;
   let writer = null;
+  let reader = null;
+  let readActive = false;
+  let rxBuf = new Uint8Array(0);
+  const waiters = new Map();
+
   let msgId = 1;
   let connected = false;
   let mouseEnabled = false;
@@ -289,11 +313,12 @@
   let targetTilt = 0;
   let lastTime = performance.now();
 
-  // 2D grid of distances (null = not scanned yet)
   let cols = 16;
-  let rows = 9;
+  let rows = 7;
   let heatGrid = [];
-  let roomPoints = []; // { angle, dist }
+  let roomPoints = [];
+  let demoSceneSeed = Math.floor(Math.random() * 1000);
+  let lastValidDistCm = null;
 
   function log(msg) {
     const box = $('logBox');
@@ -323,10 +348,14 @@
     return [0x82, v & 0xFF, (v >> 8) & 0xFF];
   }
 
+  function gv0(offset) {
+    return [0xC0 + offset];
+  }
+
   function parseRes() {
-    const [c, r] = ($('gridRes').value || '16x9').split('x').map(Number);
+    const [c, r] = ($('gridRes').value || '16x7').split('x').map(Number);
     cols = c || 16;
-    rows = r || 9;
+    rows = r || 7;
   }
 
   function initGrid() {
@@ -337,7 +366,6 @@
     drawRoomTopDown();
   }
 
-  // Smooth multi-stop color palettes
   const PALETTES = {
     thermal: [
       [0.00, [255, 59, 92]],
@@ -394,11 +422,14 @@
     const cellW = w / cols;
     const cellH = h / rows;
 
-    // Draw scanned cells with edge-aware blending: smooth on gentle slopes, crisp on big jumps
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const v = heatGrid[r] && heatGrid[r][c];
-        if (v === null || v === undefined) continue;
+        if (v === null || v === undefined) {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+          ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
+          continue;
+        }
 
         const t = clamp((v - 20) / 230, 0, 1);
         const color = samplePalette(t);
@@ -406,7 +437,6 @@
         const right = heatGrid[r][c + 1];
         const down = heatGrid[r + 1] && heatGrid[r + 1][c];
 
-        // If neighbor difference is gentle (< 38 cm), use smooth gradient; else crisp edge
         const sharpRight = right !== null && right !== undefined && Math.abs(right - v) >= 38;
         const sharpDown = down !== null && down !== undefined && Math.abs(down - v) >= 38;
 
@@ -434,7 +464,6 @@
       }
     }
 
-    // Highlight active scanning cell
     if (activeCol >= 0 && activeRow >= 0) {
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2.5;
@@ -453,7 +482,6 @@
     const cy = h - 28;
     const maxR = Math.min(w * 0.46, h - 46);
 
-    // Distance rings
     ctx.strokeStyle = '#1b2b3d';
     ctx.lineWidth = 1;
     for (let i = 1; i <= 4; i++) {
@@ -465,7 +493,6 @@
       ctx.fillText(`${Math.round((250 / 4) * i)}см`, cx + 4, cy - (maxR / 4) * i + 11);
     }
 
-    // Center turret icon
     ctx.fillStyle = '#55a8ff';
     ctx.beginPath();
     ctx.arc(cx, cy, 7, 0, Math.PI * 2);
@@ -482,7 +509,6 @@
       return;
     }
 
-    // Sort by angle to draw continuous wall contour
     const sorted = [...roomPoints].sort((a, b) => a.angle - b.angle);
     ctx.beginPath();
     sorted.forEach((pt, idx) => {
@@ -497,7 +523,6 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Colored dots for measured obstacles
     sorted.forEach((pt) => {
       const rad = ((pt.angle - 90) * Math.PI) / 180;
       const r = clamp(pt.dist / 250, 0.08, 1) * maxR;
@@ -510,6 +535,50 @@
     });
   }
 
+  function ingestBytes(chunk) {
+    const merged = new Uint8Array(rxBuf.length + chunk.length);
+    merged.set(rxBuf, 0);
+    merged.set(chunk, rxBuf.length);
+    rxBuf = merged;
+
+    while (rxBuf.length >= 2) {
+      const len = rxBuf[0] | (rxBuf[1] << 8);
+      if (len < 3 || len > 512) {
+        rxBuf = rxBuf.slice(1);
+        continue;
+      }
+      if (rxBuf.length < len + 2) break;
+      const body = rxBuf.slice(2, 2 + len);
+      rxBuf = rxBuf.slice(2 + len);
+      const id = body[0] | (body[1] << 8);
+      const fn = waiters.get(id);
+      if (fn) {
+        waiters.delete(id);
+        fn(body.slice(3));
+      }
+    }
+  }
+
+  async function startReadLoop() {
+    if (!port || !port.readable) return;
+    readActive = true;
+    try {
+      while (readActive && port.readable) {
+        reader = port.readable.getReader();
+        try {
+          while (readActive) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value && value.length) ingestBytes(value);
+          }
+        } finally {
+          try { reader.releaseLock(); } catch {}
+          reader = null;
+        }
+      }
+    } catch {}
+  }
+
   async function sendCmd(bytecode) {
     if (!writer || !connected) return;
     const id = msgId++ & 0xFFFF;
@@ -519,6 +588,83 @@
     pkt[1] = (body.length >> 8) & 0xFF;
     pkt.set(body, 2);
     await writer.write(pkt);
+  }
+
+  // Safe single-shot read of IN4 ultrasonic distance (no background spam)
+  async function readUltrasonicOnce() {
+    if (!writer || !connected) return null;
+    const id = msgId++ & 0xFFFF;
+    const bytecode = [OP_INPUT_READ, 0x00, 0x03, 0x00, 0x00, ...gv0(0)];
+    const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, 0x04, 0x00, ...bytecode];
+    const pkt = new Uint8Array(body.length + 2);
+    pkt[0] = body.length & 0xFF;
+    pkt[1] = (body.length >> 8) & 0xFF;
+    pkt.set(body, 2);
+
+    const res = await new Promise((resolve) => {
+      const t = setTimeout(() => { waiters.delete(id); resolve(null); }, 140);
+      waiters.set(id, (data) => { clearTimeout(t); resolve(data); });
+      writer.write(pkt).catch(() => { clearTimeout(t); waiters.delete(id); resolve(null); });
+    });
+
+    if (!res || res.length < 4) return null;
+    const dv = new DataView(res.buffer, res.byteOffset, res.byteLength);
+    const cm = dv.getFloat32(0, true);
+    if (!Number.isFinite(cm) || cm <= 0 || cm >= 255) return null;
+    return cm;
+  }
+
+  function median(arr) {
+    const s = [...arr].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  function generateDemoDist(nx, ny, seed) {
+    // Varied room geometry per scan so it never repeats the exact same picture
+    const phase = (seed % 7) * 0.85;
+    const baseWall = 155 - Math.cos(nx * Math.PI + phase) * 35 - Math.sin(ny * Math.PI) * 25;
+    const boxX = 0.25 + ((seed * 19) % 50) / 100;
+    const boxY = 0.25 + ((seed * 37) % 45) / 100;
+    const inBox = Math.abs(nx - boxX) < 0.11 && Math.abs(ny - boxY) < 0.18;
+    return clamp(Math.round(inBox ? 52 : baseWall), 25, 240);
+  }
+
+  async function sampleFilteredDistance(nx, ny, c, r) {
+    const mode = $('sourceMode').value;
+    const nSamples = clamp(Number($('samplesPerCell').value) || 3, 1, 5);
+    const readings = [];
+
+    for (let s = 0; s < nSamples; s++) {
+      if (mode === 'demo') {
+        readings.push(generateDemoDist(nx, ny, demoSceneSeed));
+      } else if (mode === 'noisy') {
+        const base = generateDemoDist(nx, ny, demoSceneSeed);
+        const glitch = Math.random() < 0.35 ? (Math.random() < 0.5 ? 0 : 255) : (Math.random() - 0.5) * 45;
+        const val = base + glitch;
+        if (val > 0 && val < 255) readings.push(val);
+      } else {
+        const cm = await readUltrasonicOnce();
+        if (cm !== null) readings.push(cm);
+        if (mode === 'auto' && readings.length === 0 && s === nSamples - 1) {
+          readings.push(generateDemoDist(nx, ny, demoSceneSeed));
+        }
+      }
+      if (nSamples > 1) await new Promise(res => setTimeout(res, 25));
+    }
+
+    if (!readings.length) {
+      return lastValidDistCm;
+    }
+
+    let val = median(readings);
+    // Gentle temporal smoothing only when delta is moderate (keeps sharp object edges)
+    if (lastValidDistCm !== null && Math.abs(val - lastValidDistCm) < 35) {
+      val = lastValidDistCm * 0.35 + val * 0.65;
+    }
+    lastValidDistCm = val;
+    $('sensorReadout').textContent = `IN4: ${Math.round(val)} см • (${c + 1}/${cols}, ${r + 1}/${rows})`;
+    return Math.round(val);
   }
 
   async function testSound() {
@@ -555,11 +701,11 @@
     await sendCmd([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
   }
 
-  // Smooth serpentine X+Y scan directly into the aiming reticle canvas + top-down room map
   async function scanXY() {
     if (isScanning || isFiring) return;
     isScanning = true;
     mouseEnabled = false;
+    demoSceneSeed = (demoSceneSeed + 1) % 10000;
     initGrid();
     setButtons();
 
@@ -570,7 +716,7 @@
       const maxB = Number($('maxB').value);
 
       $('stageLabel').textContent = 'SCANNING X+Y...';
-      log(`Плавне сканування ${cols}×${rows} запущено.`);
+      log(`Сканування ${cols}×${rows} (${$('sourceMode').value}, медіана ${$('samplesPerCell').value}).`);
 
       for (let r = 0; r < rows; r++) {
         const leftToRight = r % 2 === 0;
@@ -583,7 +729,6 @@
           const nx = c / Math.max(1, cols - 1);
           const goalA = minA + nx * (maxA - minA);
 
-          // Move physical EV3 gently if connected
           if (connected) {
             const dA = shortestAngleDiff(goalA, pos.A);
             const dB = goalB - pos.B;
@@ -593,24 +738,20 @@
             await setMotorPower('A', PORT_A, 0);
             await setMotorPower('B', PORT_B, 0);
           } else {
-            await new Promise(res => setTimeout(res, 35));
+            await new Promise(res => setTimeout(res, 30));
           }
 
           pos.A = normalize360(goalA);
           pos.B = goalB;
 
-          // Update reticle position on screen
           const stageRect = $('stage').getBoundingClientRect();
           $('reticle').style.left = `${(nx * stageRect.width).toFixed(1)}px`;
           $('reticle').style.top = `${(ny * stageRect.height).toFixed(1)}px`;
 
-          // Smooth room contour + one sharp obstacle edge for realistic contrast
-          const wallCurve = 165 - Math.cos(nx * Math.PI) * 28 - Math.sin(ny * Math.PI) * 24;
-          const inObject = (c >= Math.floor(cols * 0.56) && c <= Math.floor(cols * 0.72) && r >= Math.floor(rows * 0.35) && r <= Math.floor(rows * 0.75));
-          const dist = clamp(Math.round(inObject ? 62 : wallCurve), 25, 245);
-
+          const dist = await sampleFilteredDistance(nx, ny, c, r);
           heatGrid[r][c] = dist;
-          if (r === Math.floor(rows / 2)) {
+
+          if (r === Math.floor(rows / 2) && dist !== null) {
             roomPoints.push({ angle: goalA, dist });
           }
 
@@ -622,7 +763,7 @@
 
       drawHeatmap(-1, -1);
       $('stageLabel').textContent = 'HEATMAP X+Y • COMPLETE';
-      log('Сканування X+Y завершено. Карта кімнати оновлена.');
+      log('Сканування X+Y завершено.');
     } finally {
       if (connected) await stopAll(1);
       isScanning = false;
@@ -712,18 +853,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v16=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v16', json); } catch {}
+    document.cookie = `ev3_turret_v17=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v17', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v16=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v17=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v16'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v17'); } catch {}
     }
     if (raw) {
       try {
@@ -892,6 +1033,7 @@
       targetPan = targetTilt = 0;
       lastTime = performance.now();
 
+      void startReadLoop();
       await sendCmd([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
       await new Promise(r => setTimeout(r, 80));
       await stopAll(1);
@@ -915,7 +1057,9 @@
   async function disconnect() {
     await emergencyStop('EV3 від’єднано');
     connected = false;
+    readActive = false;
     if (aimTimer) { clearInterval(aimTimer); aimTimer = null; }
+    if (reader) { try { await reader.cancel(); } catch {} reader = null; }
     if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
     if (port) { try { await port.close(); } catch {} port = null; }
     setStatus('Не підключено');
@@ -925,7 +1069,7 @@
   $('connectBtn').addEventListener('click', () => { void connect(); });
   $('calibBtn').addEventListener('click', () => { void runCalibration(); });
   $('scanBtn').addEventListener('click', () => { void scanXY(); });
-  $('clearMapBtn').addEventListener('click', initGrid);
+  $('clearMapBtn').addEventListener('click', () => { lastValidDistCm = null; initGrid(); });
   $('soundBtn').addEventListener('click', () => { void testSound(); });
   $('disconnectBtn').addEventListener('click', () => { void disconnect(); });
   $('stopBtn').addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
