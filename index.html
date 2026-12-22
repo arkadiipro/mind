@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret — 2D Heatmap Aim, Sensor Filter & Top-Down Room Map</title>
+  <title>EV3 Turret — Strong A Kick, B Test & Honest Sensor</title>
   <style>
     :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#f5b942;--cyan:#38e2ff}
     *{box-sizing:border-box}
@@ -88,7 +88,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET HEATMAP & ROOM MAP<small>XY AIM HEATMAP • SENSOR FILTER • TOP-DOWN ROOM • SAFE MODE</small></div>
+        <div>TURRET HEATMAP & ROOM MAP<small>STRONG A KICK • B TEST FIX • HONEST SENSOR</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -96,8 +96,9 @@
     <div class="toolbar">
       <button class="primary" id="connectBtn">Підключити EV3</button>
       <button class="sound" id="soundBtn" disabled>Тестовий звук</button>
-      <button class="calib" id="calibBtn" disabled>Тест</button>
+      <button class="calib" id="calibBtn" disabled>Тест A+B</button>
       <button class="radarBtn" id="scanBtn">Сканувати X+Y</button>
+      <button id="readSensorBtn" disabled>Перевірити датчик</button>
       <button id="clearMapBtn">Очистити карту</button>
       <button id="enableBtn" disabled>Увімкнути мишку</button>
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ (ЛКМ / Пробіл)</button>
@@ -133,7 +134,7 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ ТА КОЛЬОРОВА КАРТА (X + Y)</strong>
-          <span id="sensorReadout">IN4: — см • Фільтр: медіана 3 замірів</span>
+          <span id="sensorReadout">Датчик: немає даних</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
@@ -142,7 +143,7 @@
             <div class="stageLabel" id="stageLabel">HEATMAP X+Y • READY</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Обери режим джерела (Датчик / Демо / Шум) і натисни «Сканувати X+Y»</div>
+            <div class="stageHint" id="stageHint">Натисни «Перевірити датчик» для чесного заміру або обери Демо-кімнату</div>
           </div>
           <div class="paletteBar">
             <span>Близько (20 см)</span>
@@ -162,7 +163,7 @@
 
       <aside class="side">
         <section class="panel card">
-          <h2>1. Межі та реверс (A 360° і B)</h2>
+          <h2>1. Межі, старт A та реверс</h2>
           <div class="controlRow" style="margin-top:0;margin-bottom:8px">
             <label for="freePan360">Мотор A без границ (360°)</label>
             <input id="freePan360" type="checkbox" checked>
@@ -186,10 +187,15 @@
             </div>
           </div>
           <div class="controlRow">
-            <label for="speed">Макс. швидкість (A / B)</label>
-            <strong id="speedLabel">80%</strong>
+            <label for="kickA">Мін. старт A (поштовх)</label>
+            <strong id="kickALabel">80%</strong>
           </div>
-          <input id="speed" type="range" min="20" max="100" step="5" value="80">
+          <input id="kickA" type="range" min="40" max="100" step="5" value="80">
+          <div class="controlRow">
+            <label for="speed">Макс. швидкість (A / B)</label>
+            <strong id="speedLabel">95%</strong>
+          </div>
+          <input id="speed" type="range" min="30" max="100" step="5" value="95">
           <div class="controlRow">
             <label for="revA">Реверс Мотор A (PAN)</label>
             <input id="revA" type="checkbox">
@@ -214,10 +220,18 @@
             <div class="field">
               <label for="sourceMode">Режим сканування</label>
               <select id="sourceMode">
-                <option value="auto">Авто (EV3 → фолбэк)</option>
-                <option value="sensor">Тільки реальний датчик</option>
-                <option value="demo">Демо-кімната (різні сцени)</option>
+                <option value="sensor" selected>Тільки реальний датчик</option>
+                <option value="demo">Демо-кімната (без підміни)</option>
                 <option value="noisy">Шум / збій датчика</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sensorPort">Порт датчика</label>
+              <select id="sensorPort">
+                <option value="3" selected>IN4 (індекс 3)</option>
+                <option value="0">IN1 (індекс 0)</option>
+                <option value="1">IN2 (індекс 1)</option>
+                <option value="2">IN3 (індекс 2)</option>
               </select>
             </div>
             <div class="field">
@@ -231,17 +245,9 @@
             <div class="field">
               <label for="gridRes">Щільність сітки</label>
               <select id="gridRes">
-                <option value="12x5">Швидко (12 × 5)</option>
-                <option value="16x7" selected>Норма (16 × 7)</option>
-                <option value="20x9">Детально (20 × 9)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="samplesPerCell">Замірів на точку</label>
-              <select id="samplesPerCell">
-                <option value="1">1 (швидко)</option>
-                <option value="3" selected>3 (медіана)</option>
-                <option value="5">5 (макс. фільтр)</option>
+                <option value="10x5">Швидко (10 × 5)</option>
+                <option value="14x7" selected>Норма (14 × 7)</option>
+                <option value="18x9">Детально (18 × 9)</option>
               </select>
             </div>
           </div>
@@ -260,7 +266,7 @@
             <strong id="cSpeedLabel">100%</strong>
           </div>
           <input id="cSpeed" type="range" min="20" max="100" step="5" value="100">
-          <div class="logBox" id="logBox">Готово. Фільтр аномалій і anti-freeze режим увімкнено.</div>
+          <div class="logBox" id="logBox">Готово. Чесний режим датчика та сильний старт A активні.</div>
         </section>
       </aside>
     </div>
@@ -284,9 +290,9 @@
 
   const $ = (id) => document.getElementById(id);
   const settingIds = [
-    'freePan360', 'minA', 'maxA', 'minB', 'maxB', 'speed',
+    'freePan360', 'minA', 'maxA', 'minB', 'maxB', 'kickA', 'speed',
     'revA', 'revB', 'reverseX', 'reverseY',
-    'sourceMode', 'paletteSel', 'gridRes', 'samplesPerCell',
+    'sourceMode', 'sensorPort', 'paletteSel', 'gridRes',
     'cTurns', 'cTurnDeg', 'cSpeed'
   ];
 
@@ -313,12 +319,11 @@
   let targetTilt = 0;
   let lastTime = performance.now();
 
-  let cols = 16;
+  let cols = 14;
   let rows = 7;
   let heatGrid = [];
   let roomPoints = [];
   let demoSceneSeed = Math.floor(Math.random() * 1000);
-  let lastValidDistCm = null;
 
   function log(msg) {
     const box = $('logBox');
@@ -353,8 +358,8 @@
   }
 
   function parseRes() {
-    const [c, r] = ($('gridRes').value || '16x7').split('x').map(Number);
-    cols = c || 16;
+    const [c, r] = ($('gridRes').value || '14x7').split('x').map(Number);
+    cols = c || 14;
     rows = r || 7;
   }
 
@@ -426,17 +431,15 @@
       for (let c = 0; c < cols; c++) {
         const v = heatGrid[r] && heatGrid[r][c];
         if (v === null || v === undefined) {
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
           ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
           continue;
         }
 
         const t = clamp((v - 20) / 230, 0, 1);
         const color = samplePalette(t);
-
         const right = heatGrid[r][c + 1];
         const down = heatGrid[r + 1] && heatGrid[r + 1][c];
-
         const sharpRight = right !== null && right !== undefined && Math.abs(right - v) >= 38;
         const sharpDown = down !== null && down !== undefined && Math.abs(down - v) >= 38;
 
@@ -590,11 +593,11 @@
     await writer.write(pkt);
   }
 
-  // Safe single-shot read of IN4 ultrasonic distance (no background spam)
-  async function readUltrasonicOnce() {
-    if (!writer || !connected) return null;
+  async function readSensorRaw() {
+    if (!writer || !connected) return { ok: false, cm: null, reason: 'не підключено' };
+    const portIdx = Number($('sensorPort').value) || 3;
     const id = msgId++ & 0xFFFF;
-    const bytecode = [OP_INPUT_READ, 0x00, 0x03, 0x00, 0x00, ...gv0(0)];
+    const bytecode = [OP_INPUT_READ, 0x00, portIdx, 0x00, 0x00, ...gv0(0)];
     const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, 0x04, 0x00, ...bytecode];
     const pkt = new Uint8Array(body.length + 2);
     pkt[0] = body.length & 0xFF;
@@ -602,75 +605,27 @@
     pkt.set(body, 2);
 
     const res = await new Promise((resolve) => {
-      const t = setTimeout(() => { waiters.delete(id); resolve(null); }, 140);
+      const t = setTimeout(() => { waiters.delete(id); resolve(null); }, 180);
       waiters.set(id, (data) => { clearTimeout(t); resolve(data); });
       writer.write(pkt).catch(() => { clearTimeout(t); waiters.delete(id); resolve(null); });
     });
 
-    if (!res || res.length < 4) return null;
+    if (!res || res.length < 4) return { ok: false, cm: null, reason: 'таймаут/немає відповіді' };
     const dv = new DataView(res.buffer, res.byteOffset, res.byteLength);
     const cm = dv.getFloat32(0, true);
-    if (!Number.isFinite(cm) || cm <= 0 || cm >= 255) return null;
-    return cm;
-  }
-
-  function median(arr) {
-    const s = [...arr].sort((a, b) => a - b);
-    const mid = Math.floor(s.length / 2);
-    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    if (!Number.isFinite(cm) || cm <= 0 || cm >= 255) {
+      return { ok: false, cm: null, reason: `некоректне значення (${Number.isFinite(cm) ? cm.toFixed(1) : 'NaN'})` };
+    }
+    return { ok: true, cm, reason: 'OK' };
   }
 
   function generateDemoDist(nx, ny, seed) {
-    // Varied room geometry per scan so it never repeats the exact same picture
-    const phase = (seed % 7) * 0.85;
+    const phase = (seed % 7) * 0.9;
     const baseWall = 155 - Math.cos(nx * Math.PI + phase) * 35 - Math.sin(ny * Math.PI) * 25;
-    const boxX = 0.25 + ((seed * 19) % 50) / 100;
-    const boxY = 0.25 + ((seed * 37) % 45) / 100;
-    const inBox = Math.abs(nx - boxX) < 0.11 && Math.abs(ny - boxY) < 0.18;
-    return clamp(Math.round(inBox ? 52 : baseWall), 25, 240);
-  }
-
-  async function sampleFilteredDistance(nx, ny, c, r) {
-    const mode = $('sourceMode').value;
-    const nSamples = clamp(Number($('samplesPerCell').value) || 3, 1, 5);
-    const readings = [];
-
-    for (let s = 0; s < nSamples; s++) {
-      if (mode === 'demo') {
-        readings.push(generateDemoDist(nx, ny, demoSceneSeed));
-      } else if (mode === 'noisy') {
-        const base = generateDemoDist(nx, ny, demoSceneSeed);
-        const glitch = Math.random() < 0.35 ? (Math.random() < 0.5 ? 0 : 255) : (Math.random() - 0.5) * 45;
-        const val = base + glitch;
-        if (val > 0 && val < 255) readings.push(val);
-      } else {
-        const cm = await readUltrasonicOnce();
-        if (cm !== null) readings.push(cm);
-        if (mode === 'auto' && readings.length === 0 && s === nSamples - 1) {
-          readings.push(generateDemoDist(nx, ny, demoSceneSeed));
-        }
-      }
-      if (nSamples > 1) await new Promise(res => setTimeout(res, 25));
-    }
-
-    if (!readings.length) {
-      return lastValidDistCm;
-    }
-
-    let val = median(readings);
-    // Gentle temporal smoothing only when delta is moderate (keeps sharp object edges)
-    if (lastValidDistCm !== null && Math.abs(val - lastValidDistCm) < 35) {
-      val = lastValidDistCm * 0.35 + val * 0.65;
-    }
-    lastValidDistCm = val;
-    $('sensorReadout').textContent = `IN4: ${Math.round(val)} см • (${c + 1}/${cols}, ${r + 1}/${rows})`;
-    return Math.round(val);
-  }
-
-  async function testSound() {
-    if (!connected) return;
-    await sendCmd([OP_SOUND, 0x01, ...lc1(60), ...lc2(700), ...lc2(250)]);
-    log('Тестовий звук відправлено.');
+    const boxX = 0.22 + ((seed * 23) % 55) / 100;
+    const boxY = 0.25 + ((seed * 41) % 48) / 100;
+    const inBox = Math.abs(nx - boxX) < 0.12 && Math.abs(ny - boxY) < 0.18;
+    return clamp(Math.round(inBox ? 48 : baseWall), 25, 240);
   }
 
   function motorDir(key, signedPower) {
@@ -678,9 +633,9 @@
     return rev ? -signedPower : signedPower;
   }
 
-  async function setMotorPower(key, mask, signedPower) {
+  async function setMotorPower(key, mask, signedPower, force = false) {
     const pwr = clamp(Math.round(motorDir(key, signedPower)), -100, 100);
-    if (lastPower[key] === pwr) return;
+    if (!force && lastPower[key] === pwr) return;
     lastPower[key] = pwr;
 
     if (pwr === 0) {
@@ -693,12 +648,65 @@
     }
   }
 
+  // Startup torque kick for heavy/stiff Motor A
+  async function pulseMotor(key, mask, dirSign, durationMs, powerPct) {
+    const kick = key === 'A' ? Math.max(Number($('kickA').value) || 80, powerPct) : powerPct;
+    const pwr = clamp(Math.round(kick), 35, 100) * (dirSign >= 0 ? 1 : -1);
+    await setMotorPower(key, mask, pwr, true);
+    await new Promise(res => setTimeout(res, durationMs));
+    await setMotorPower(key, mask, 0, true);
+  }
+
   async function stopAll(brake = 1) {
     jogSpeed.A = jogSpeed.B = jogSpeed.C = 0;
     lastPower.A = lastPower.B = lastPower.C = 0;
     $('jogA').value = $('jogB').value = $('jogC').value = 0;
     $('jogALabel').textContent = $('jogBLabel').textContent = $('jogCLabel').textContent = '0%';
     await sendCmd([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
+  }
+
+  async function testSound() {
+    if (!connected) return;
+    await sendCmd([OP_SOUND, 0x01, ...lc1(60), ...lc2(700), ...lc2(250)]);
+    log('Тестовий звук відправлено.');
+  }
+
+  async function runCalibration() {
+    if (!connected || isCalibrating) return;
+    isCalibrating = true;
+    mouseEnabled = false;
+    setButtons();
+
+    const btn = $('calibBtn');
+    const setPct = (p) => { btn.textContent = `Тест ${Math.round(p)}%`; };
+
+    try {
+      log('Тест A (потужний старт) і B (повний хід)...');
+      setPct(10);
+
+      await pulseMotor('A', PORT_A, 1, 550, 90);
+      pos.A = normalize360(pos.A + 35);
+      updateUI();
+      setPct(45);
+
+      await pulseMotor('B', PORT_B, 1, 750, 80);
+      pos.B += 20;
+      updateUI();
+      setPct(75);
+
+      await pulseMotor('B', PORT_B, -1, 750, 80);
+      pos.B -= 20;
+      updateUI();
+      setPct(100);
+
+      log('Тест A+B завершено.');
+      await new Promise(r => setTimeout(r, 200));
+    } finally {
+      await stopAll(1);
+      isCalibrating = false;
+      btn.textContent = 'Тест A+B';
+      setButtons();
+    }
   }
 
   async function scanXY() {
@@ -710,18 +718,24 @@
     setButtons();
 
     try {
+      const mode = $('sourceMode').value;
       const minA = Number($('minA').value);
       const maxA = Number($('maxA').value);
       const minB = Number($('minB').value);
       const maxB = Number($('maxB').value);
+      const maxSpd = Number($('speed').value) || 95;
 
       $('stageLabel').textContent = 'SCANNING X+Y...';
-      log(`Сканування ${cols}×${rows} (${$('sourceMode').value}, медіана ${$('samplesPerCell').value}).`);
+      log(`Сканування ${cols}×${rows} (режим: ${mode}).`);
 
       for (let r = 0; r < rows; r++) {
         const leftToRight = r % 2 === 0;
         const ny = r / Math.max(1, rows - 1);
         const goalB = maxB - ny * (maxB - minB);
+
+        if (connected && r > 0) {
+          await pulseMotor('B', PORT_B, -1, 220, Math.min(85, maxSpd));
+        }
 
         for (let i = 0; i < cols; i++) {
           if (!isScanning) return;
@@ -729,16 +743,10 @@
           const nx = c / Math.max(1, cols - 1);
           const goalA = minA + nx * (maxA - minA);
 
-          if (connected) {
-            const dA = shortestAngleDiff(goalA, pos.A);
-            const dB = goalB - pos.B;
-            await setMotorPower('A', PORT_A, clamp(Math.round(dA * 2), -40, 40));
-            await setMotorPower('B', PORT_B, clamp(Math.round(dB * 2), -40, 40));
-            await new Promise(res => setTimeout(res, 75));
-            await setMotorPower('A', PORT_A, 0);
-            await setMotorPower('B', PORT_B, 0);
-          } else {
-            await new Promise(res => setTimeout(res, 30));
+          if (connected && i > 0) {
+            await pulseMotor('A', PORT_A, leftToRight ? 1 : -1, 220, maxSpd);
+          } else if (!connected) {
+            await new Promise(res => setTimeout(res, 25));
           }
 
           pos.A = normalize360(goalA);
@@ -748,9 +756,21 @@
           $('reticle').style.left = `${(nx * stageRect.width).toFixed(1)}px`;
           $('reticle').style.top = `${(ny * stageRect.height).toFixed(1)}px`;
 
-          const dist = await sampleFilteredDistance(nx, ny, c, r);
-          heatGrid[r][c] = dist;
+          let dist = null;
+          if (mode === 'demo') {
+            dist = generateDemoDist(nx, ny, demoSceneSeed);
+          } else if (mode === 'noisy') {
+            const base = generateDemoDist(nx, ny, demoSceneSeed);
+            dist = Math.random() < 0.35 ? null : clamp(Math.round(base + (Math.random() - 0.5) * 60), 25, 240);
+          } else {
+            const reading = await readSensorRaw();
+            dist = reading.ok ? Math.round(reading.cm) : null;
+            $('sensorReadout').textContent = reading.ok
+              ? `IN${Number($('sensorPort').value) + 1}: ${dist} см • OK`
+              : `IN${Number($('sensorPort').value) + 1}: ${reading.reason}`;
+          }
 
+          heatGrid[r][c] = dist;
           if (r === Math.floor(rows / 2) && dist !== null) {
             roomPoints.push({ angle: goalA, dist });
           }
@@ -771,49 +791,6 @@
     }
   }
 
-  async function runCalibration() {
-    if (!connected || isCalibrating) return;
-    isCalibrating = true;
-    mouseEnabled = false;
-    setButtons();
-
-    const btn = $('calibBtn');
-    const setPct = (p) => { btn.textContent = `Тест ${Math.round(p)}%`; };
-
-    try {
-      log('Калібрування A (360°) і B...');
-      setPct(0);
-
-      await setMotorPower('A', PORT_A, 50);
-      await new Promise(r => setTimeout(r, 850));
-      await setMotorPower('A', PORT_A, 0);
-      setPct(45);
-
-      await setMotorPower('B', PORT_B, 45);
-      await new Promise(r => setTimeout(r, 420));
-      await setMotorPower('B', PORT_B, 0);
-      setPct(75);
-
-      await setMotorPower('B', PORT_B, -45);
-      await new Promise(r => setTimeout(r, 420));
-      await setMotorPower('B', PORT_B, 0);
-      setPct(100);
-
-      if ($('freePan360').checked) {
-        $('minA').value = -90;
-        $('maxA').value = 90;
-      }
-      saveSettings();
-      log('Калібрування завершено.');
-      await new Promise(r => setTimeout(r, 200));
-    } finally {
-      await stopAll(1);
-      isCalibrating = false;
-      btn.textContent = 'Тест';
-      setButtons();
-    }
-  }
-
   function bindJog(key, mask) {
     const slider = $('jog' + key);
     const label = $('jog' + key + 'Label');
@@ -825,7 +802,11 @@
       if (!connected) return;
       mouseEnabled = false;
       setButtons();
-      await setMotorPower(key, mask, val);
+      let out = val;
+      if (key === 'A' && val !== 0 && Math.abs(val) < (Number($('kickA').value) || 80)) {
+        out = Math.sign(val) * (Number($('kickA').value) || 80);
+      }
+      await setMotorPower(key, mask, out, true);
     };
 
     const release = async () => {
@@ -833,7 +814,7 @@
       jogSpeed[key] = 0;
       label.textContent = '0%';
       if (!connected) return;
-      await setMotorPower(key, mask, 0);
+      await setMotorPower(key, mask, 0, true);
     };
 
     slider.addEventListener('input', () => { void apply(); });
@@ -853,18 +834,19 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v17=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v17', json); } catch {}
+    document.cookie = `ev3_turret_v18=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v18', json); } catch {}
+    $('kickALabel').textContent = `${$('kickA').value}%`;
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v17=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v18=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v17'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v18'); } catch {}
     }
     if (raw) {
       try {
@@ -878,6 +860,7 @@
         });
       } catch {}
     }
+    $('kickALabel').textContent = `${$('kickA').value}%`;
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
     updatePaletteBar();
@@ -926,12 +909,16 @@
     if (mouseEnabled && connected && writer && !ioBusy && !isCalibrating && !isScanning) {
       ioBusy = true;
       try {
-        const maxSpd = Number($('speed').value) || 80;
+        const maxSpd = Number($('speed').value) || 95;
+        const kick = Number($('kickA').value) || 80;
         const errA = shortestAngleDiff(targetPan, pos.A);
         const errB = targetTilt - pos.B;
 
-        const pwrA = Math.abs(errA) > 4 ? clamp(Math.round(errA * 1.5), -maxSpd, maxSpd) : 0;
-        const pwrB = Math.abs(errB) > 4 ? clamp(Math.round(errB * 1.5), -maxSpd, maxSpd) : 0;
+        let pwrA = Math.abs(errA) > 6 ? clamp(Math.round(errA * 2.2), -maxSpd, maxSpd) : 0;
+        if (pwrA !== 0 && Math.abs(pwrA) < kick) pwrA = Math.sign(pwrA) * kick;
+
+        let pwrB = Math.abs(errB) > 5 ? clamp(Math.round(errB * 2.0), -maxSpd, maxSpd) : 0;
+        if (pwrB !== 0 && Math.abs(pwrB) < 55) pwrB = Math.sign(pwrB) * 55;
 
         await setMotorPower('A', PORT_A, pwrA);
         await setMotorPower('B', PORT_B, pwrB);
@@ -954,12 +941,11 @@
     try {
       const turnDeg = clamp(Math.abs(Number($('cTurnDeg').value) || 360), 1, 2160);
       const powerMag = Number($('cSpeed').value) || 100;
-      const durationMs = Math.max(150, Math.round((turnDeg / (powerMag * 3.5)) * 1000));
+      const durationMs = Math.max(180, Math.round((turnDeg / (powerMag * 3.5)) * 1000));
 
-      lastPower.C = null;
-      await setMotorPower('C', PORT_C, powerMag);
+      await setMotorPower('C', PORT_C, powerMag, true);
       await new Promise(r => setTimeout(r, durationMs));
-      await setMotorPower('C', PORT_C, 0);
+      await setMotorPower('C', PORT_C, 0, true);
       pos.C += turnDeg;
       updateUI();
       log(`Постріл виконано (${powerMag}%, ${turnDeg}°).`);
@@ -989,6 +975,7 @@
     const busyLock = isCalibrating || isScanning;
     $('calibBtn').disabled = dis || busyLock;
     $('scanBtn').disabled = busyLock;
+    $('readSensorBtn').disabled = dis || busyLock;
     $('soundBtn').disabled = dis;
     $('enableBtn').disabled = dis || busyLock;
     $('fireBtn').disabled = dis || isFiring || busyLock;
@@ -1009,7 +996,7 @@
     mouseEnabled = false;
     isCalibrating = false;
     isScanning = false;
-    $('calibBtn').textContent = 'Тест';
+    $('calibBtn').textContent = 'Тест A+B';
     try { await stopAll(1); } catch {}
     setStatus(msg, connected);
     setButtons();
@@ -1069,7 +1056,13 @@
   $('connectBtn').addEventListener('click', () => { void connect(); });
   $('calibBtn').addEventListener('click', () => { void runCalibration(); });
   $('scanBtn').addEventListener('click', () => { void scanXY(); });
-  $('clearMapBtn').addEventListener('click', () => { lastValidDistCm = null; initGrid(); });
+  $('readSensorBtn').addEventListener('click', async () => {
+    const r = await readSensorRaw();
+    const p = Number($('sensorPort').value) + 1;
+    $('sensorReadout').textContent = r.ok ? `IN${p}: ${r.cm.toFixed(1)} см • OK` : `IN${p}: ${r.reason}`;
+    log(r.ok ? `Перевірка датчика IN${p}: ${r.cm.toFixed(1)} см.` : `Датчик IN${p} не відповів: ${r.reason}.`);
+  });
+  $('clearMapBtn').addEventListener('click', initGrid);
   $('soundBtn').addEventListener('click', () => { void testSound(); });
   $('disconnectBtn').addEventListener('click', () => { void disconnect(); });
   $('stopBtn').addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
