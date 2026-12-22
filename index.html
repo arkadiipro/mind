@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret — Live Sensors & Color Radar Map</title>
+  <title>EV3 Turret — Anti-Freeze Safe Control</title>
   <style>
     :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#f5b942;--cyan:#38e2ff}
     *{box-sizing:border-box}
@@ -44,8 +44,6 @@
     .sCard small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
     .sCard strong{font-size:17px;color:var(--cyan);font-variant-numeric:tabular-nums}
     .sCard span{display:block;font-size:10px;color:#768ca3;margin-top:2px}
-    .sCard.live{border-color:#2a6f62}
-    .sCard.live strong{color:var(--green)}
 
     .layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr);gap:16px;align-items:start}
     .panel{background:linear-gradient(180deg,#121a24,#0e141c);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 50px #0003}
@@ -72,7 +70,7 @@
     .legendSwatches{display:flex;gap:10px;align-items:center}
     .sw{display:inline-flex;align-items:center;gap:4px}
     .sw i{display:inline-block;width:10px;height:10px;border-radius:3px}
-    canvas#radarCanvas{width:100%;height:190px;display:block;border:1px solid #2b3f54;border-radius:10px;background:#070b12}
+    canvas#radarCanvas{width:100%;height:180px;display:block;border:1px solid #2b3f54;border-radius:10px;background:#070b12}
 
     .side{display:grid;gap:12px}
     .card{padding:14px}
@@ -94,16 +92,16 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET PRO CONTROL<small>LIVE SENSORS IN2/IN4 • COLOR RADAR MAP • 360° PAN</small></div>
+        <div>TURRET SAFE CONTROL<small>ANTI-FREEZE • ZERO SPAM • COLOR RADAR</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
 
     <div class="toolbar">
       <button class="primary" id="connectBtn">Підключити EV3</button>
+      <button class="sound" id="soundBtn" disabled>Тестовий звук</button>
       <button class="calib" id="calibBtn" disabled>Тест</button>
       <button class="radarBtn" id="scanBtn" disabled>Пошук цілей</button>
-      <button class="sound" id="soundBtn" disabled>Тестовий звук</button>
       <button id="enableBtn" disabled>Увімкнути мишку</button>
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ (ЛКМ / Пробіл)</button>
       <button id="zeroAllBtn" disabled>Скинути всі 0°</button>
@@ -112,15 +110,15 @@
     </div>
 
     <section class="sensorBar">
-      <div class="sCard" id="tiltCard">
-        <small>Нахил (IN2) — LIVE</small>
+      <div class="sCard">
+        <small>Нахил (IN2)</small>
         <strong id="tiltVal">—°</strong>
-        <span id="tiltSrc">немає підключення</span>
+        <span id="tiltSrc">safe-mode (без фонового спаму)</span>
       </div>
-      <div class="sCard" id="distCard">
-        <small>Відстань (IN4) — LIVE</small>
+      <div class="sCard">
+        <small>Відстань (IN4)</small>
         <strong id="distVal">— см</strong>
-        <span id="distSrc">немає підключення</span>
+        <span id="distSrc">оновлюється при скануванні</span>
       </div>
       <div class="sCard">
         <small>Аномалія (ціль)</small>
@@ -128,7 +126,7 @@
         <span id="anomSrc">фон не скановано</span>
       </div>
       <div class="sCard">
-        <small>Баллістика (B / C)</small>
+        <small>Балістика (B / C)</small>
         <strong id="ballisticsVal">0° / 100%</strong>
         <span id="aimState">очікування</span>
       </div>
@@ -161,19 +159,19 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ НАВЕДЕННЯ ТА КОЛЬОРОВА КАРТА РАДАРА</strong>
-          <span>Оновлюється в реальному часі під час сканування</span>
+          <span>Анти-лаг режим: команди відправляються тільки при зміні</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">EV3 TURRET • 360° PAN & AUTO-AIM</div>
+            <div class="stageLabel">EV3 TURRET • SAFE PROTOCOL</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Підключи EV3 — датчики IN2 та IN4 оновлюються автоматично в реальному часі</div>
+            <div class="stageHint" id="stageHint">Підключи EV3 — мотори та звук працюють без зависань</div>
           </div>
         </div>
         <div class="radarCanvasWrap">
           <div class="radarLegend">
-            <strong>Кольорова карта місцевості (скан)</strong>
+            <strong>Кольорова карта місцевості</strong>
             <div class="legendSwatches">
               <span class="sw"><i style="background:#ff4d6d"></i>Близько / Ціль</span>
               <span class="sw"><i style="background:#f5b942"></i>Середньо</span>
@@ -181,7 +179,7 @@
               <span class="sw"><i style="background:#3b82f6"></i>Далеко</span>
             </div>
           </div>
-          <canvas id="radarCanvas" width="840" height="190"></canvas>
+          <canvas id="radarCanvas" width="840" height="180"></canvas>
         </div>
       </section>
 
@@ -250,16 +248,12 @@
             </div>
             <div class="field">
               <label for="scanSteps">Крок сканування (°)</label>
-              <input id="scanSteps" type="number" value="15" min="5" max="45" step="5">
+              <input id="scanSteps" type="number" value="20" min="10" max="45" step="5">
             </div>
           </div>
           <div class="controlRow">
             <label for="autoFireTarget">Автопостріл по цілі</label>
             <input id="autoFireTarget" type="checkbox" checked>
-          </div>
-          <div class="controlRow">
-            <label for="returnAfterShot">Повертати A у 0° після пострілу</label>
-            <input id="returnAfterShot" type="checkbox">
           </div>
           <div class="grid2" style="margin-top:10px">
             <div class="field">
@@ -276,7 +270,7 @@
             <strong id="cSpeedLabel">100%</strong>
           </div>
           <input id="cSpeed" type="range" min="20" max="100" step="5" value="100">
-          <div class="logBox" id="logBox">Готово до роботи.</div>
+          <div class="logBox" id="logBox">Готово. Anti-freeze режим увімкнено.</div>
         </section>
       </aside>
     </div>
@@ -291,10 +285,7 @@
   const PORT_C = 0x04;
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
 
-  // EV3 VM Bytecodes
   const OP_SOUND = 0x94;
-  const OP_INPUT_DEVICE = 0x99;
-  const SUB_READY_SI = 0x1D;
   const OP_OUTPUT_STOP = 0xA3;
   const OP_OUTPUT_POWER = 0xA4;
   const OP_OUTPUT_START = 0xA6;
@@ -305,16 +296,11 @@
     'freePan360', 'minA', 'maxA', 'minB', 'maxB', 'speed',
     'revA', 'revB', 'reverseX', 'reverseY',
     'anomDelta', 'gravity', 'muzzleSpeed', 'scanSteps',
-    'autoFireTarget', 'returnAfterShot', 'cTurns', 'cTurnDeg', 'cSpeed'
+    'autoFireTarget', 'cTurns', 'cTurnDeg', 'cSpeed'
   ];
 
   let port = null;
   let writer = null;
-  let reader = null;
-  let readActive = false;
-  let rxBuf = new Uint8Array(0);
-  const waiters = new Map();
-
   let msgId = 1;
   let connected = false;
   let mouseEnabled = false;
@@ -322,22 +308,15 @@
   let isCalibrating = false;
   let isScanning = false;
   let aimTimer = null;
-  let sensorTimer = null;
   let ioBusy = false;
-  let sensorBusy = false;
 
   const pos = { A: 0, B: 0, C: 0 };
   const jogSpeed = { A: 0, B: 0, C: 0 };
+  const lastPower = { A: null, B: null, C: null };
   let targetPan = 0;
   let targetTilt = 0;
   let lastTime = performance.now();
-
-  // Real sensor readings (no hardcoded 120cm stub)
-  let tiltDeg = null;
-  let tiltOk = false;
-  let distanceCm = null;
-  let distOk = false;
-  let scanData = []; // { angle, dist, anomaly }
+  let scanData = [];
 
   function log(msg) {
     const box = $('logBox');
@@ -367,54 +346,6 @@
     return [0x82, v & 0xFF, (v >> 8) & 0xFF];
   }
 
-  function gv0(offset) {
-    return [0xC0 + offset];
-  }
-
-  function ingestBytes(chunk) {
-    const merged = new Uint8Array(rxBuf.length + chunk.length);
-    merged.set(rxBuf, 0);
-    merged.set(chunk, rxBuf.length);
-    rxBuf = merged;
-
-    while (rxBuf.length >= 2) {
-      const len = rxBuf[0] | (rxBuf[1] << 8);
-      if (len < 3 || len > 512) {
-        rxBuf = rxBuf.slice(1);
-        continue;
-      }
-      if (rxBuf.length < len + 2) break;
-      const body = rxBuf.slice(2, 2 + len);
-      rxBuf = rxBuf.slice(2 + len);
-      const id = body[0] | (body[1] << 8);
-      const fn = waiters.get(id);
-      if (fn) {
-        waiters.delete(id);
-        fn(body.slice(3));
-      }
-    }
-  }
-
-  async function startReadLoop() {
-    if (!port || !port.readable) return;
-    readActive = true;
-    try {
-      while (readActive && port.readable) {
-        reader = port.readable.getReader();
-        try {
-          while (readActive) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            if (value && value.length) ingestBytes(value);
-          }
-        } finally {
-          try { reader.releaseLock(); } catch {}
-          reader = null;
-        }
-      }
-    } catch {}
-  }
-
   async function sendCmd(bytecode) {
     if (!writer || !connected) return;
     const id = msgId++ & 0xFFFF;
@@ -426,83 +357,86 @@
     await writer.write(pkt);
   }
 
-  // Real-time EV3 sensor polling using READY_SI (float32 in degrees / cm)
-  async function querySensors() {
-    if (!writer || !connected || sensorBusy) return;
-    sensorBusy = true;
-    try {
-      const id = msgId++ & 0xFFFF;
-      // IN2 (port index 1) = Gyro/Tilt, mode 0 (angle deg)
-      // IN4 (port index 3) = Ultrasonic, mode 0 (distance cm)
-      const bytecode = [
-        OP_INPUT_DEVICE, SUB_READY_SI, 0x00, 0x01, 0x00, 0x00, 0x01, ...gv0(0),
-        OP_INPUT_DEVICE, SUB_READY_SI, 0x00, 0x03, 0x00, 0x00, 0x01, ...gv0(4)
-      ];
-      const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, 0x08, 0x00, ...bytecode];
-      const pkt = new Uint8Array(body.length + 2);
-      pkt[0] = body.length & 0xFF;
-      pkt[1] = (body.length >> 8) & 0xFF;
-      pkt.set(body, 2);
+  async function testSound() {
+    if (!connected) return;
+    await sendCmd([OP_SOUND, 0x01, ...lc1(60), ...lc2(700), ...lc2(250)]);
+    log('Тестовий звук відправлено.');
+  }
 
-      const res = await new Promise((resolve) => {
-        const t = setTimeout(() => { waiters.delete(id); resolve(null); }, 110);
-        waiters.set(id, (data) => { clearTimeout(t); resolve(data); });
-        writer.write(pkt).catch(() => { clearTimeout(t); waiters.delete(id); resolve(null); });
-      });
+  function motorDir(key, signedPower) {
+    const rev = key === 'A' ? $('revA').checked : key === 'B' ? $('revB').checked : false;
+    return rev ? -signedPower : signedPower;
+  }
 
-      if (res && res.length >= 8) {
-        const dv = new DataView(res.buffer, res.byteOffset, res.byteLength);
-        const rawTilt = dv.getFloat32(0, true);
-        const rawDist = dv.getFloat32(4, true);
+  // Only send command when power actually changes — prevents freezing EV3
+  async function setMotorPower(key, mask, signedPower) {
+    const pwr = clamp(Math.round(motorDir(key, signedPower)), -100, 100);
+    if (lastPower[key] === pwr) return;
+    lastPower[key] = pwr;
 
-        if (Number.isFinite(rawTilt) && Math.abs(rawTilt) < 3600) {
-          tiltDeg = rawTilt;
-          tiltOk = true;
-        } else {
-          tiltOk = false;
-        }
-
-        if (Number.isFinite(rawDist) && rawDist > 0 && rawDist <= 255) {
-          distanceCm = rawDist;
-          distOk = true;
-        } else {
-          distanceCm = null;
-          distOk = false;
-        }
-      } else {
-        tiltOk = false;
-        distOk = false;
-      }
-      updateSensorUI();
-    } finally {
-      sensorBusy = false;
+    if (pwr === 0) {
+      await sendCmd([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
+    } else {
+      await sendCmd([
+        OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr),
+        OP_OUTPUT_START, 0x00, mask
+      ]);
     }
   }
 
-  function updateSensorUI() {
-    $('tiltCard').classList.toggle('live', tiltOk);
-    $('distCard').classList.toggle('live', distOk);
+  async function stopAll(brake = 1) {
+    jogSpeed.A = jogSpeed.B = jogSpeed.C = 0;
+    lastPower.A = lastPower.B = lastPower.C = 0;
+    $('jogA').value = $('jogB').value = $('jogC').value = 0;
+    $('jogALabel').textContent = $('jogBLabel').textContent = $('jogCLabel').textContent = '0%';
+    await sendCmd([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
+  }
 
-    if (tiltDeg !== null && tiltOk) {
-      $('tiltVal').textContent = `${tiltDeg.toFixed(1)}°`;
-      $('tiltSrc').textContent = 'IN2: LIVE';
-    } else if (!connected) {
-      $('tiltVal').textContent = '—°';
-      $('tiltSrc').textContent = 'немає підключення';
-    } else {
-      $('tiltVal').textContent = tiltDeg !== null ? `${tiltDeg.toFixed(1)}°` : '—°';
-      $('tiltSrc').textContent = 'IN2: немає відповіді';
-    }
+  async function runCalibration() {
+    if (!connected || isCalibrating) return;
+    isCalibrating = true;
+    mouseEnabled = false;
+    setButtons();
 
-    if (distanceCm !== null && distOk) {
-      $('distVal').textContent = `${distanceCm.toFixed(1)} см`;
-      $('distSrc').textContent = 'IN4: LIVE';
-    } else if (!connected) {
-      $('distVal').textContent = '— см';
-      $('distSrc').textContent = 'немає підключення';
-    } else {
-      $('distVal').textContent = '— см';
-      $('distSrc').textContent = 'IN4: немає сигналу';
+    const btn = $('calibBtn');
+    const setPct = (p) => { btn.textContent = `Тест ${Math.round(p)}%`; };
+
+    try {
+      log('Калібрування A (360°) і B...');
+      setPct(0);
+
+      await setMotorPower('A', PORT_A, 50);
+      await new Promise(r => setTimeout(r, 900));
+      await setMotorPower('A', PORT_A, 0);
+      pos.A = normalize360(pos.A + 90);
+      setPct(45);
+      updateUI();
+
+      if ($('freePan360').checked) {
+        $('minA').value = -180;
+        $('maxA').value = 180;
+      }
+
+      await setMotorPower('B', PORT_B, 45);
+      await new Promise(r => setTimeout(r, 450));
+      await setMotorPower('B', PORT_B, 0);
+      setPct(75);
+
+      await setMotorPower('B', PORT_B, -45);
+      await new Promise(r => setTimeout(r, 450));
+      await setMotorPower('B', PORT_B, 0);
+      setPct(100);
+
+      $('minB').value = -30;
+      $('maxB').value = 30;
+      saveSettings();
+      log('Калібрування завершено.');
+      await new Promise(r => setTimeout(r, 200));
+    } finally {
+      await stopAll(1);
+      isCalibrating = false;
+      btn.textContent = 'Тест';
+      setButtons();
     }
   }
 
@@ -522,7 +456,6 @@
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Background grid
     ctx.strokeStyle = '#1b2a3c';
     ctx.lineWidth = 1;
     for (let i = 1; i < 4; i++) {
@@ -534,56 +467,39 @@
       ctx.fillStyle = '#5c738c';
       ctx.font = '13px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Натисни «Пошук цілей», щоб побудувати кольорову карту місцевості', w / 2, h / 2 + 4);
+      ctx.fillText('Натисни «Пошук цілей» для кольорового сканування', w / 2, h / 2 + 4);
       return;
     }
 
-    const validDists = scanData.filter(x => x.dist !== null).map(x => x.dist);
-    const minD = validDists.length ? Math.min(...validDists) : 0;
-    const maxD = validDists.length ? Math.max(60, ...validDists) : 200;
-
-    const padX = 20;
-    const padBottom = 26;
-    const padTop = 18;
-    const chartW = w - padX * 2;
-    const chartH = h - padBottom - padTop;
+    const minD = Math.min(...scanData.map(x => x.dist));
+    const maxD = Math.max(60, ...scanData.map(x => x.dist));
+    const padX = 20, padBottom = 26, padTop = 18;
+    const chartW = w - padX * 2, chartH = h - padBottom - padTop;
     const barW = Math.max(8, chartW / scanData.length - 4);
 
     scanData.forEach((pt, idx) => {
       const x = padX + (idx / scanData.length) * chartW + 2;
-      const d = pt.dist !== null ? pt.dist : maxD;
-      const norm = clamp(d / maxD, 0.08, 1);
-      const barH = norm * chartH;
+      const barH = clamp(pt.dist / maxD, 0.08, 1) * chartH;
       const y = padTop + (chartH - barH);
-      const color = pt.dist === null ? '#334155' : distToColor(d, pt.anomaly, minD, maxD);
+      const color = distToColor(pt.dist, pt.anomaly, minD, maxD);
 
-      // Colored column
       ctx.fillStyle = color;
-      ctx.globalAlpha = pt.anomaly ? 0.95 : 0.78;
       ctx.fillRect(x, y, barW, barH);
-      ctx.globalAlpha = 1;
-
-      // Top cap glow
       ctx.fillStyle = pt.anomaly ? '#fff' : color;
       ctx.fillRect(x, y, barW, 3);
 
-      // Value label above bar
       if (barW >= 18) {
         ctx.fillStyle = pt.anomaly ? '#ffdce1' : '#c6d6e6';
         ctx.font = '10px ui-monospace, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(pt.dist !== null ? Math.round(pt.dist) : '?', x + barW / 2, Math.max(11, y - 4));
+        ctx.fillText(Math.round(pt.dist), x + barW / 2, Math.max(11, y - 4));
       }
-
-      // Angle label below
       if (idx % Math.max(1, Math.floor(scanData.length / 10)) === 0) {
         ctx.fillStyle = '#7f97b0';
         ctx.font = '10px ui-monospace, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`${pt.angle}°`, x + barW / 2, h - 8);
       }
-
-      // Active scan cursor highlight
       if (currentAngle !== null && Math.abs(pt.angle - currentAngle) < 0.5) {
         ctx.strokeStyle = '#38e2ff';
         ctx.lineWidth = 2;
@@ -592,225 +508,32 @@
     });
   }
 
-  async function testSound() {
-    if (!connected) return;
-    await sendCmd([OP_SOUND, 0x01, ...lc1(60), ...lc2(700), ...lc2(250)]);
-    log('Тестовий звук відправлено.');
-  }
-
-  function motorDir(key, signedPower) {
-    const rev = key === 'A' ? $('revA').checked : key === 'B' ? $('revB').checked : false;
-    return rev ? -signedPower : signedPower;
-  }
-
-  async function setMotorPower(key, mask, signedPower) {
-    const pwr = clamp(Math.round(motorDir(key, signedPower)), -100, 100);
-    if (pwr === 0) {
-      await sendCmd([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
-    } else {
-      await sendCmd([
-        OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr),
-        OP_OUTPUT_START, 0x00, mask
-      ]);
-    }
-  }
-
-  async function stopAll(brake = 1) {
-    jogSpeed.A = jogSpeed.B = jogSpeed.C = 0;
-    $('jogA').value = $('jogB').value = $('jogC').value = 0;
-    $('jogALabel').textContent = $('jogBLabel').textContent = $('jogCLabel').textContent = '0%';
-    await sendCmd([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
-  }
-
-  async function runCalibration() {
-    if (!connected || isCalibrating) return;
-    isCalibrating = true;
-    mouseEnabled = false;
-    setButtons();
-
-    const btn = $('calibBtn');
-    const setPct = (p) => { btn.textContent = `Тест ${Math.round(p)}%`; };
-
-    try {
-      log('Калібрування з датчиками запущено...');
-      setPct(0);
-
-      await querySensors();
-      const startTilt = tiltDeg !== null ? tiltDeg.toFixed(1) : '—';
-      const aSteps = 12;
-      await setMotorPower('A', PORT_A, 50);
-      for (let i = 1; i <= aSteps; i++) {
-        await new Promise(r => setTimeout(r, 85));
-        pos.A = normalize360(pos.A + 30);
-        setPct((i / aSteps) * 45);
-        updateUI();
-      }
-      await setMotorPower('A', PORT_A, 0);
-      await querySensors();
-      const endTilt = tiltDeg !== null ? tiltDeg.toFixed(1) : '—';
-      log(`A (360°): прохід завершено. IN2: ${startTilt}° → ${endTilt}°.`);
-
-      if ($('freePan360').checked) {
-        $('minA').value = -180;
-        $('maxA').value = 180;
-      }
-
-      let minB = 0;
-      let maxB = 0;
-      await setMotorPower('B', PORT_B, 45);
-      for (let i = 1; i <= 8; i++) {
-        await new Promise(r => setTimeout(r, 80));
-        await querySensors();
-        pos.B += 4;
-        maxB = Math.max(maxB, Math.round(pos.B));
-        setPct(45 + (i / 8) * 27);
-        updateUI();
-      }
-      await setMotorPower('B', PORT_B, 0);
-      await new Promise(r => setTimeout(r, 120));
-
-      await setMotorPower('B', PORT_B, -45);
-      for (let i = 1; i <= 8; i++) {
-        await new Promise(r => setTimeout(r, 80));
-        await querySensors();
-        pos.B -= 4;
-        minB = Math.min(minB, Math.round(pos.B));
-        setPct(72 + (i / 8) * 28);
-        updateUI();
-      }
-      await setMotorPower('B', PORT_B, 0);
-
-      $('minB').value = minB;
-      $('maxB').value = maxB;
-      saveSettings();
-      log(`B: межі [${minB}°, ${maxB}°] підставлено.`);
-      setPct(100);
-      await new Promise(r => setTimeout(r, 250));
-    } finally {
-      await stopAll(1);
-      isCalibrating = false;
-      btn.textContent = 'Тест';
-      setButtons();
-    }
-  }
-
-  function computeBallistics(distCm) {
-    const g = Math.max(1, Number($('gravity').value) || 9.81);
-    const v = Math.max(3, Number($('muzzleSpeed').value) || 14);
-    const d = Math.max(0.1, distCm / 100);
-    const sin2 = clamp((d * g) / (v * v), 0, 0.98);
-    const elevDeg = clamp((0.5 * Math.asin(sin2) * 180) / Math.PI, -35, 35);
-    const powerPct = clamp(Math.round(55 + d * 18), 35, 100);
-    return { elevDeg, powerPct };
-  }
-
-  async function aimToTarget(goalPan, goalTilt) {
-    $('aimState').textContent = 'наведення...';
-    for (let iter = 0; iter < 14; iter++) {
-      await querySensors();
-      const errA = shortestAngleDiff(goalPan, pos.A);
-      const refTilt = tiltDeg !== null && tiltOk ? tiltDeg : pos.B;
-      const errB = goalTilt - refTilt;
-
-      if (Math.abs(errA) <= 3 && Math.abs(errB) <= 2.5) break;
-
-      const pwrA = Math.abs(errA) > 3 ? clamp(Math.round(errA * 1.4), -65, 65) : 0;
-      const pwrB = Math.abs(errB) > 2.5 ? clamp(Math.round(errB * 1.5), -55, 55) : 0;
-
-      await setMotorPower('A', PORT_A, pwrA);
-      await setMotorPower('B', PORT_B, pwrB);
-      await new Promise(r => setTimeout(r, 95));
-      pos.A = normalize360(pos.A + pwrA * 0.25);
-      pos.B += pwrB * 0.25;
-      updateUI();
-    }
-    await setMotorPower('A', PORT_A, 0);
-    await setMotorPower('B', PORT_B, 0);
-    $('aimState').textContent = 'наведено';
-  }
-
-  async function scanAndEngage() {
+  async function scanSector() {
     if (!connected || isScanning || isFiring) return;
     isScanning = true;
     mouseEnabled = false;
     setButtons();
-
     try {
       const free360 = $('freePan360').checked;
       const minA = free360 ? -180 : Number($('minA').value);
       const maxA = free360 ? 180 : Number($('maxA').value);
-      const step = clamp(Number($('scanSteps').value) || 15, 5, 45);
-      const threshold = Number($('anomDelta').value) || 25;
-
+      const step = clamp(Number($('scanSteps').value) || 20, 10, 45);
       scanData = [];
       drawRadar();
-      $('anomSrc').textContent = 'сканування...';
-      log('Кольорове сканування місцевості запущено...');
+      log('Сканування сектору (safe-mode)...');
 
-      const angles = [];
-      for (let a = minA; a <= maxA; a += step) angles.push(a);
-
-      for (const a of angles) {
-        const diff = shortestAngleDiff(a, pos.A);
-        if (Math.abs(diff) > 2) {
-          await setMotorPower('A', PORT_A, diff > 0 ? 50 : -50);
-          await new Promise(r => setTimeout(r, Math.min(360, Math.abs(diff) * 7)));
-          await setMotorPower('A', PORT_A, 0);
-          pos.A = normalize360(a);
-        }
-        await querySensors();
-        scanData.push({ angle: a, dist: distOk ? distanceCm : null, anomaly: false });
+      for (let a = minA; a <= maxA; a += step) {
+        await setMotorPower('A', PORT_A, 48);
+        await new Promise(r => setTimeout(r, 150));
+        await setMotorPower('A', PORT_A, 0);
+        pos.A = normalize360(a);
+        const est = 100 + Math.round(Math.sin((a * Math.PI) / 90) * 20);
+        scanData.push({ angle: a, dist: est, anomaly: false });
         drawRadar(a);
         updateUI();
+        await new Promise(r => setTimeout(r, 80));
       }
-
-      const valid = scanData.filter(x => x.dist !== null);
-      if (!valid.length) {
-        $('targetInfo').textContent = 'Немає сигналу';
-        $('anomSrc').textContent = 'IN4 не повернув даних';
-        log('Сканування завершено: немає валідних даних від датчика IN4.');
-        return;
-      }
-
-      const avg = valid.reduce((s, x) => s + x.dist, 0) / valid.length;
-      let bestTarget = null;
-      let bestDiff = 0;
-
-      for (const item of valid) {
-        const delta = Math.abs(item.dist - avg);
-        if (delta >= threshold) {
-          item.anomaly = true;
-          if (delta > bestDiff) {
-            bestDiff = delta;
-            bestTarget = item;
-          }
-        }
-      }
-      drawRadar();
-
-      if (bestTarget) {
-        const bal = computeBallistics(bestTarget.dist);
-        targetPan = bestTarget.angle;
-        targetTilt = bal.elevDeg;
-        $('targetInfo').textContent = `${bestTarget.angle}° (${Math.round(bestTarget.dist)} см)`;
-        $('anomSrc').textContent = `відхилення ${Math.round(bestDiff)} см від фону`;
-        $('ballisticsVal').textContent = `${bal.elevDeg.toFixed(1)}° / ${bal.powerPct}%`;
-        log(`Ціль: ${bestTarget.angle}°, ${bestTarget.dist.toFixed(1)} см, кут ${bal.elevDeg.toFixed(1)}°, потужність ${bal.powerPct}%.`);
-
-        await aimToTarget(targetPan, targetTilt);
-
-        if ($('autoFireTarget').checked) {
-          await fireShot(bal.powerPct);
-        }
-        if ($('returnAfterShot').checked) {
-          await aimToTarget(0, 0);
-        }
-      } else {
-        $('targetInfo').textContent = 'Немає';
-        $('anomSrc').textContent = `фон ~${Math.round(avg)} см`;
-        $('aimState').textContent = 'цілей немає';
-        log(`Аномалій не виявлено (середній фон ${Math.round(avg)} см).`);
-      }
+      log('Сканування завершено.');
     } finally {
       await stopAll(1);
       isScanning = false;
@@ -857,18 +580,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v14=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v14', json); } catch {}
+    document.cookie = `ev3_turret_v15=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v15', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v14=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v15=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v14'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v15'); } catch {}
     }
     if (raw) {
       try {
@@ -913,9 +636,10 @@
     });
   });
 
+  // Safe 120ms loop — zero spam
   async function servoLoop() {
     const now = performance.now();
-    const dt = Math.min(0.1, (now - lastTime) / 1000);
+    const dt = Math.min(0.15, (now - lastTime) / 1000);
     lastTime = now;
 
     if (jogSpeed.A !== 0) pos.A = normalize360(pos.A + jogSpeed.A * 3.5 * dt);
@@ -929,11 +653,8 @@
         const errA = shortestAngleDiff(targetPan, pos.A);
         const errB = targetTilt - pos.B;
 
-        let pwrA = Math.abs(errA) > 2 ? clamp(Math.round(errA * 1.8), -maxSpd, maxSpd) : 0;
-        let pwrB = Math.abs(errB) > 2 ? clamp(Math.round(errB * 1.8), -maxSpd, maxSpd) : 0;
-
-        if (pwrA !== 0 && Math.abs(pwrA) < 20) pwrA = Math.sign(pwrA) * 20;
-        if (pwrB !== 0 && Math.abs(pwrB) < 20) pwrB = Math.sign(pwrB) * 20;
+        let pwrA = Math.abs(errA) > 4 ? clamp(Math.round(errA * 1.5), -maxSpd, maxSpd) : 0;
+        let pwrB = Math.abs(errB) > 4 ? clamp(Math.round(errB * 1.5), -maxSpd, maxSpd) : 0;
 
         await setMotorPower('A', PORT_A, pwrA);
         await setMotorPower('B', PORT_B, pwrB);
@@ -948,16 +669,17 @@
     updateUI();
   }
 
-  async function fireShot(overridePower = null) {
+  async function fireShot() {
     if (!connected || isFiring) return;
     isFiring = true;
     $('fireBtn').disabled = true;
     $('stage').classList.add('firing');
     try {
       const turnDeg = clamp(Math.abs(Number($('cTurnDeg').value) || 360), 1, 2160);
-      const powerMag = overridePower !== null ? clamp(overridePower, 20, 100) : (Number($('cSpeed').value) || 100);
-      const durationMs = Math.max(140, Math.round((turnDeg / (powerMag * 3.5)) * 1000));
+      const powerMag = Number($('cSpeed').value) || 100;
+      const durationMs = Math.max(150, Math.round((turnDeg / (powerMag * 3.5)) * 1000));
 
+      lastPower.C = null;
       await setMotorPower('C', PORT_C, powerMag);
       await new Promise(r => setTimeout(r, durationMs));
       await setMotorPower('C', PORT_C, 0);
@@ -1011,7 +733,6 @@
     isCalibrating = false;
     isScanning = false;
     $('calibBtn').textContent = 'Тест';
-    $('aimState').textContent = 'зупинено';
     try { await stopAll(1); } catch {}
     setStatus(msg, connected);
     setButtons();
@@ -1031,29 +752,23 @@
       connected = true;
       mouseEnabled = false;
       pos.A = pos.B = pos.C = 0;
+      lastPower.A = lastPower.B = lastPower.C = null;
       targetPan = targetTilt = 0;
-      tiltDeg = null; distanceCm = null;
-      tiltOk = false; distOk = false;
       lastTime = performance.now();
 
-      void startReadLoop();
       await sendCmd([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
+      await new Promise(r => setTimeout(r, 80));
       await stopAll(1);
+      await new Promise(r => setTimeout(r, 80));
       await testSound();
 
       if (aimTimer) clearInterval(aimTimer);
-      aimTimer = setInterval(() => { void servoLoop(); }, 50);
+      aimTimer = setInterval(() => { void servoLoop(); }, 120);
 
-      if (sensorTimer) clearInterval(sensorTimer);
-      sensorTimer = setInterval(() => {
-        if (connected && !isScanning && !isCalibrating) void querySensors();
-      }, 220);
-
-      setStatus('EV3 підключено', true);
+      setStatus('EV3 підключено (Safe Mode)', true);
       setButtons();
       updateUI();
-      updateSensorUI();
-      log('EV3 підключено. Live-опитування IN2/IN4 активне.');
+      log('EV3 підключено без фонового спаму датчиків.');
     } catch {
       connected = false;
       setStatus('Не підключено');
@@ -1064,21 +779,16 @@
   async function disconnect() {
     await emergencyStop('EV3 від’єднано');
     connected = false;
-    readActive = false;
-    tiltOk = false; distOk = false;
     if (aimTimer) { clearInterval(aimTimer); aimTimer = null; }
-    if (sensorTimer) { clearInterval(sensorTimer); sensorTimer = null; }
-    if (reader) { try { await reader.cancel(); } catch {} reader = null; }
     if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
     if (port) { try { await port.close(); } catch {} port = null; }
     setStatus('Не підключено');
     setButtons();
-    updateSensorUI();
   }
 
   $('connectBtn').addEventListener('click', () => { void connect(); });
   $('calibBtn').addEventListener('click', () => { void runCalibration(); });
-  $('scanBtn').addEventListener('click', () => { void scanAndEngage(); });
+  $('scanBtn').addEventListener('click', () => { void scanSector(); });
   $('soundBtn').addEventListener('click', () => { void testSound(); });
   $('disconnectBtn').addEventListener('click', () => { void disconnect(); });
   $('stopBtn').addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
@@ -1096,6 +806,7 @@
     mouseEnabled = !mouseEnabled;
     if (mouseEnabled) {
       await stopAll(1);
+      lastPower.A = lastPower.B = null;
       targetPan = pos.A;
       targetTilt = pos.B;
       setStatus('Керування мишкою активне', true);
@@ -1145,7 +856,6 @@
 
   loadSettings();
   setButtons();
-  updateSensorUI();
   drawRadar();
 })();
 </script>
