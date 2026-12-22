@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret — Strong A Kick, B Test & Honest Sensor</title>
+  <title>EV3 Turret — Fixed Protocol, XY Heatmap & Top-Down Room</title>
   <style>
-    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#f5b942;--cyan:#38e2ff}
+    :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#38e2ff;--green:#43d6a0;--red:#ff5c7a;--amber:#f5b942}
     *{box-sizing:border-box}
-    body{margin:0;background:radial-gradient(950px 520px at 50% -180px,#16304a 0%,transparent 70%),var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
+    body{margin:0;background:radial-gradient(950px 520px at 50% -180px,#12344d 0%,transparent 70%),var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}
     .app{max-width:1320px;margin:0 auto;padding:18px}
     header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
     .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.08em}
-    .logo{width:38px;height:38px;border:1px solid #37618a;border-radius:11px;display:grid;place-items:center;color:var(--blue);background:#102033;font-size:13px}
+    .logo{width:38px;height:38px;border:1px solid #2b6f8a;border-radius:11px;display:grid;place-items:center;color:var(--blue);background:#0d2333;font-size:13px}
     .brand small{display:block;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.14em;margin-top:2px}
     .status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
     .dot{width:8px;height:8px;border-radius:50%;background:#64748b;box-shadow:0 0 0 4px #64748b22}
@@ -20,14 +20,14 @@
 
     .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
     button{border:1px solid var(--line);border-radius:9px;background:#17212d;color:var(--text);padding:9px 13px;font:inherit;font-weight:700;cursor:pointer;transition:.15s ease}
-    button:hover:not(:disabled){border-color:#4779a8;transform:translateY(-1px)}
+    button:hover:not(:disabled){border-color:#38e2ff;transform:translateY(-1px)}
     button:disabled{opacity:.4;cursor:not-allowed}
-    .primary{background:#1b5b93;border-color:#317fc0}
+    .primary{background:#125b7a;border-color:#38e2ff}
     .sound{background:#2a2211;border-color:#8a681e;color:#ffe59e}
-    .calib{background:#15363b;border-color:#2b7d88;color:#b8f7ff}
-    .radarBtn{background:#1b2646;border-color:#3d5db8;color:#c9dcff}
-    .fire{background:#8a232e;border-color:#c93b4b;color:#fff}
-    .danger{background:#351a22;border-color:#793543;color:#ffdce1}
+    .calib{background:#123842;border-color:#2ea3b8;color:#c9f7ff}
+    .radarBtn{background:#172c4d;border-color:#38e2ff;color:#d6f6ff}
+    .fire{background:#8a2335;border-color:#ff5c7a;color:#fff}
+    .danger{background:#351a24;border-color:#8a3548;color:#ffdce3}
     .miniBtn{padding:3px 7px;font-size:11px;border-radius:6px;background:#1a2736;border-color:#2c435c;color:#a9d2ff}
 
     .motorSliders{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
@@ -57,7 +57,7 @@
     .reticle:before{width:14px;height:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
     .reticle:after{height:14px;width:1.5px;left:50%;top:50%;transform:translate(-50%,-50%)}
     .stage.paused .reticle{border-color:#94a3b8}.stage.paused .reticle:before,.stage.paused .reticle:after{background:#94a3b8}
-    .stage.firing .reticle{border-color:var(--red);box-shadow:0 0 25px #ff647488}
+    .stage.firing .reticle{border-color:var(--red);box-shadow:0 0 25px #ff5c7a88}
     .stageLabel{position:absolute;z-index:2;left:13px;top:12px;color:#dbeafe;font-size:10px;font-weight:800;letter-spacing:.14em;pointer-events:none;text-shadow:0 1px 4px #000}
     .stageHint{position:absolute;z-index:2;left:13px;bottom:12px;color:#cbd5e1;font-size:11px;pointer-events:none;text-shadow:0 1px 4px #000}
 
@@ -78,7 +78,14 @@
     .controlRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;font-size:13px}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
     input[type=range]:not(.jog){width:100%;accent-color:var(--blue);margin:6px 0 2px}
-    .logBox{margin-top:10px;padding:8px 10px;border-radius:8px;background:#090e15;border:1px solid #202d3c;color:#9cb3c9;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-height:130px;overflow:auto}
+    .logBox{margin-top:10px;padding:8px 10px;border-radius:8px;background:#090e15;border:1px solid #202d3c;color:#9cb3c9;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-height:150px;overflow:auto}
+
+    .modalBackdrop{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;z-index:99;padding:16px}
+    .modalBackdrop.open{display:flex}
+    .modalCard{background:#111924;border:1px solid #2d4661;border-radius:14px;padding:18px;max-width:420px;width:100%;box-shadow:0 24px 60px #000a}
+    .modalCard h3{margin:0 0 8px;font-size:15px;color:var(--blue)}
+    .modalCard p{margin:0 0 14px;color:#cbd5e1;font-size:13px}
+
     @media(max-width:960px){.layout{grid-template-columns:1fr}.motorSliders{grid-template-columns:1fr 1fr}}
     @media(max-width:560px){.motorSliders{grid-template-columns:1fr}}
   </style>
@@ -88,7 +95,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET HEATMAP & ROOM MAP<small>STRONG A KICK • B TEST FIX • HONEST SENSOR</small></div>
+        <div>TURRET PRO CONTROL<small>FIXED PROTOCOL • XY HEATMAP • TOP-DOWN ROOM • SAFE MODE</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -143,7 +150,7 @@
             <div class="stageLabel" id="stageLabel">HEATMAP X+Y • READY</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Натисни «Перевірити датчик» для чесного заміру або обери Демо-кімнату</div>
+            <div class="stageHint" id="stageHint">Підключи EV3 → «Перевірити датчик» → «Сканувати X+Y»</div>
           </div>
           <div class="paletteBar">
             <span>Близько (20 см)</span>
@@ -188,9 +195,9 @@
           </div>
           <div class="controlRow">
             <label for="kickA">Мін. старт A (поштовх)</label>
-            <strong id="kickALabel">80%</strong>
+            <strong id="kickALabel">85%</strong>
           </div>
-          <input id="kickA" type="range" min="40" max="100" step="5" value="80">
+          <input id="kickA" type="range" min="40" max="100" step="5" value="85">
           <div class="controlRow">
             <label for="speed">Макс. швидкість (A / B)</label>
             <strong id="speedLabel">95%</strong>
@@ -215,23 +222,22 @@
         </section>
 
         <section class="panel card">
-          <h2>2. Джерело, палітра та стрільба (C)</h2>
+          <h2>2. Датчик, палітра та стрільба (C)</h2>
           <div class="grid2">
             <div class="field">
               <label for="sourceMode">Режим сканування</label>
               <select id="sourceMode">
-                <option value="sensor" selected>Тільки реальний датчик</option>
-                <option value="demo">Демо-кімната (без підміни)</option>
-                <option value="noisy">Шум / збій датчика</option>
+                <option value="sensor" selected>Реальний датчик EV3</option>
+                <option value="demo">Демо-кімната (без EV3)</option>
               </select>
             </div>
             <div class="field">
               <label for="sensorPort">Порт датчика</label>
               <select id="sensorPort">
-                <option value="3" selected>IN4 (індекс 3)</option>
-                <option value="0">IN1 (індекс 0)</option>
-                <option value="1">IN2 (індекс 1)</option>
-                <option value="2">IN3 (індекс 2)</option>
+                <option value="0">IN1 (0)</option>
+                <option value="1">IN2 (1)</option>
+                <option value="2">IN3 (2)</option>
+                <option value="3" selected>IN4 (3)</option>
               </select>
             </div>
             <div class="field">
@@ -266,11 +272,19 @@
             <strong id="cSpeedLabel">100%</strong>
           </div>
           <input id="cSpeed" type="range" min="20" max="100" step="5" value="100">
-          <div class="logBox" id="logBox">Готово. Чесний режим датчика та сильний старт A активні.</div>
+          <div class="logBox" id="logBox">Готово. Перевірка протоколу EV3 (0x9A + 0x99/0x1D) увімкнена.</div>
         </section>
       </aside>
     </div>
   </main>
+
+  <div class="modalBackdrop" id="modalBackdrop">
+    <div class="modalCard">
+      <h3 id="modalTitle">Повідомлення</h3>
+      <p id="modalText"></p>
+      <button class="primary" id="modalOkBtn">Гаразд</button>
+    </div>
+  </div>
 
 <script>
 (() => {
@@ -282,6 +296,8 @@
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
 
   const OP_SOUND = 0x94;
+  const OP_INPUT_DEVICE = 0x99;
+  const SUB_READY_SI = 0x1D;
   const OP_INPUT_READ = 0x9A;
   const OP_OUTPUT_STOP = 0xA3;
   const OP_OUTPUT_POWER = 0xA4;
@@ -323,12 +339,23 @@
   let rows = 7;
   let heatGrid = [];
   let roomPoints = [];
-  let demoSceneSeed = Math.floor(Math.random() * 1000);
+  let demoSeed = Math.floor(Math.random() * 1000);
+
+  function showModal(title, text) {
+    $('modalTitle').textContent = title;
+    $('modalText').textContent = text;
+    $('modalBackdrop').classList.add('open');
+  }
+  $('modalOkBtn').addEventListener('click', () => $('modalBackdrop').classList.remove('open'));
 
   function log(msg) {
     const box = $('logBox');
     const time = new Date().toLocaleTimeString('uk-UA', { hour12: false });
     box.textContent = `[${time}] ${msg}\n` + box.textContent;
+  }
+
+  function hex(u8) {
+    return [...u8].map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
   }
 
   function clamp(v, min, max) {
@@ -351,10 +378,6 @@
   function lc2(val) {
     const v = Math.round(val);
     return [0x82, v & 0xFF, (v >> 8) & 0xFF];
-  }
-
-  function gv0(offset) {
-    return [0xC0 + offset];
   }
 
   function parseRes() {
@@ -401,10 +424,7 @@
       const [t1, c1] = stops[i + 1];
       if (x >= t0 && x <= t1) {
         const k = (x - t0) / Math.max(1e-6, t1 - t0);
-        const r = Math.round(c0[0] + (c1[0] - c0[0]) * k);
-        const g = Math.round(c0[1] + (c1[1] - c0[1]) * k);
-        const b = Math.round(c0[2] + (c1[2] - c0[2]) * k);
-        return `rgb(${r},${g},${b})`;
+        return `rgb(${Math.round(c0[0] + (c1[0] - c0[0]) * k)},${Math.round(c0[1] + (c1[1] - c0[1]) * k)},${Math.round(c0[2] + (c1[2] - c0[2]) * k)})`;
       }
     }
     const last = stops[stops.length - 1][1];
@@ -420,55 +440,36 @@
   function drawHeatmap(activeCol = -1, activeRow = -1) {
     const canvas = $('heatCanvas');
     const ctx = canvas.getContext('2d');
-    const w = canvas.width;
-    const h = canvas.height;
+    const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    const cellW = w / cols;
-    const cellH = h / rows;
-
+    const cellW = w / cols, cellH = h / rows;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const v = heatGrid[r] && heatGrid[r][c];
         if (v === null || v === undefined) {
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+          ctx.fillStyle = 'rgba(15,23,42,0.35)';
           ctx.fillRect(c * cellW, r * cellH, cellW, cellH);
           continue;
         }
-
-        const t = clamp((v - 20) / 230, 0, 1);
-        const color = samplePalette(t);
-        const right = heatGrid[r][c + 1];
-        const down = heatGrid[r + 1] && heatGrid[r + 1][c];
-        const sharpRight = right !== null && right !== undefined && Math.abs(right - v) >= 38;
-        const sharpDown = down !== null && down !== undefined && Math.abs(down - v) >= 38;
-
+        const color = samplePalette(clamp((v - 20) / 230, 0, 1));
         ctx.fillStyle = color;
         ctx.fillRect(c * cellW, r * cellH, cellW + 0.8, cellH + 0.8);
 
-        if (!sharpRight && right !== null && right !== undefined) {
-          const grad = ctx.createLinearGradient(c * cellW, r * cellH, (c + 1) * cellW, r * cellH);
-          grad.addColorStop(0, color);
-          grad.addColorStop(1, samplePalette(clamp((right - 20) / 230, 0, 1)));
-          ctx.fillStyle = grad;
+        const right = heatGrid[r][c + 1];
+        if (right !== null && right !== undefined && Math.abs(right - v) < 38) {
+          const g = ctx.createLinearGradient(c * cellW, r * cellH, (c + 1) * cellW, r * cellH);
+          g.addColorStop(0, color);
+          g.addColorStop(1, samplePalette(clamp((right - 20) / 230, 0, 1)));
+          ctx.fillStyle = g;
           ctx.globalAlpha = 0.65;
           ctx.fillRect(c * cellW + cellW * 0.45, r * cellH, cellW * 0.6, cellH + 0.8);
           ctx.globalAlpha = 1;
         }
-        if (!sharpDown && down !== null && down !== undefined) {
-          const grad = ctx.createLinearGradient(c * cellW, r * cellH, c * cellW, (r + 1) * cellH);
-          grad.addColorStop(0, color);
-          grad.addColorStop(1, samplePalette(clamp((down - 20) / 230, 0, 1)));
-          ctx.fillStyle = grad;
-          ctx.globalAlpha = 0.5;
-          ctx.fillRect(c * cellW, r * cellH + cellH * 0.45, cellW + 0.8, cellH * 0.6);
-          ctx.globalAlpha = 1;
-        }
       }
     }
-
     if (activeCol >= 0 && activeRow >= 0) {
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(activeCol * cellW + 1, activeRow * cellH + 1, cellW - 2, cellH - 2);
     }
@@ -477,12 +478,10 @@
   function drawRoomTopDown() {
     const canvas = $('roomCanvas');
     const ctx = canvas.getContext('2d');
-    const w = canvas.width;
-    const h = canvas.height;
+    const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    const cx = w / 2;
-    const cy = h - 28;
+    const cx = w / 2, cy = h - 28;
     const maxR = Math.min(w * 0.46, h - 46);
 
     ctx.strokeStyle = '#1b2b3d';
@@ -491,22 +490,16 @@
       ctx.beginPath();
       ctx.arc(cx, cy, (maxR / 4) * i, Math.PI, 0, false);
       ctx.stroke();
-      ctx.fillStyle = '#5c738c';
-      ctx.font = '10px ui-monospace, monospace';
-      ctx.fillText(`${Math.round((250 / 4) * i)}см`, cx + 4, cy - (maxR / 4) * i + 11);
     }
 
-    ctx.fillStyle = '#55a8ff';
+    ctx.fillStyle = '#38e2ff';
     ctx.beginPath();
     ctx.arc(cx, cy, 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#dbeafe';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
 
     if (!roomPoints.length) {
       ctx.fillStyle = '#647b93';
-      ctx.font = '12px Inter, sans-serif';
+      ctx.font = '12px Inter,sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('Після сканування тут з\'явиться план кімнати зверху', cx, h / 2 - 6);
       return;
@@ -519,23 +512,11 @@
       const r = clamp(pt.dist / 250, 0.08, 1) * maxR;
       const px = cx + Math.cos(rad) * r;
       const py = cy + Math.sin(rad) * r;
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+      if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     });
     ctx.strokeStyle = '#38e2ff';
     ctx.lineWidth = 2;
     ctx.stroke();
-
-    sorted.forEach((pt) => {
-      const rad = ((pt.angle - 90) * Math.PI) / 180;
-      const r = clamp(pt.dist / 250, 0.08, 1) * maxR;
-      const px = cx + Math.cos(rad) * r;
-      const py = cy + Math.sin(rad) * r;
-      ctx.fillStyle = samplePalette(clamp((pt.dist - 20) / 230, 0, 1));
-      ctx.beginPath();
-      ctx.arc(px, py, 4, 0, Math.PI * 2);
-      ctx.fill();
-    });
   }
 
   function ingestBytes(chunk) {
@@ -546,19 +527,13 @@
 
     while (rxBuf.length >= 2) {
       const len = rxBuf[0] | (rxBuf[1] << 8);
-      if (len < 3 || len > 512) {
-        rxBuf = rxBuf.slice(1);
-        continue;
-      }
+      if (len < 3 || len > 512) { rxBuf = rxBuf.slice(1); continue; }
       if (rxBuf.length < len + 2) break;
       const body = rxBuf.slice(2, 2 + len);
       rxBuf = rxBuf.slice(2 + len);
       const id = body[0] | (body[1] << 8);
       const fn = waiters.get(id);
-      if (fn) {
-        waiters.delete(id);
-        fn(body.slice(3));
-      }
+      if (fn) { waiters.delete(id); fn({ type: body[2], payload: body.slice(3) }); }
     }
   }
 
@@ -572,7 +547,7 @@
           while (readActive) {
             const { value, done } = await reader.read();
             if (done) break;
-            if (value && value.length) ingestBytes(value);
+            if (value?.length) ingestBytes(value);
           }
         } finally {
           try { reader.releaseLock(); } catch {}
@@ -587,45 +562,48 @@
     const id = msgId++ & 0xFFFF;
     const body = [id & 0xFF, (id >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
     const pkt = new Uint8Array(body.length + 2);
-    pkt[0] = body.length & 0xFF;
-    pkt[1] = (body.length >> 8) & 0xFF;
+    pkt[0] = body.length & 0xFF; pkt[1] = (body.length >> 8) & 0xFF;
     pkt.set(body, 2);
     await writer.write(pkt);
   }
 
-  async function readSensorRaw() {
-    if (!writer || !connected) return { ok: false, cm: null, reason: 'не підключено' };
-    const portIdx = Number($('sensorPort').value) || 3;
+  async function queryReply(globalBytes, bytecode, timeoutMs = 450) {
+    if (!writer || !connected) return null;
     const id = msgId++ & 0xFFFF;
-    const bytecode = [OP_INPUT_READ, 0x00, portIdx, 0x00, 0x00, ...gv0(0)];
-    const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, 0x04, 0x00, ...bytecode];
+    const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, globalBytes & 0xFF, (globalBytes >> 8) & 0xFF, ...bytecode];
     const pkt = new Uint8Array(body.length + 2);
-    pkt[0] = body.length & 0xFF;
-    pkt[1] = (body.length >> 8) & 0xFF;
+    pkt[0] = body.length & 0xFF; pkt[1] = (body.length >> 8) & 0xFF;
     pkt.set(body, 2);
 
-    const res = await new Promise((resolve) => {
-      const t = setTimeout(() => { waiters.delete(id); resolve(null); }, 180);
-      waiters.set(id, (data) => { clearTimeout(t); resolve(data); });
+    return new Promise((resolve) => {
+      const t = setTimeout(() => { waiters.delete(id); resolve(null); }, timeoutMs);
+      waiters.set(id, (r) => { clearTimeout(t); resolve(r); });
       writer.write(pkt).catch(() => { clearTimeout(t); waiters.delete(id); resolve(null); });
     });
-
-    if (!res || res.length < 4) return { ok: false, cm: null, reason: 'таймаут/немає відповіді' };
-    const dv = new DataView(res.buffer, res.byteOffset, res.byteLength);
-    const cm = dv.getFloat32(0, true);
-    if (!Number.isFinite(cm) || cm <= 0 || cm >= 255) {
-      return { ok: false, cm: null, reason: `некоректне значення (${Number.isFinite(cm) ? cm.toFixed(1) : 'NaN'})` };
-    }
-    return { ok: true, cm, reason: 'OK' };
   }
 
-  function generateDemoDist(nx, ny, seed) {
-    const phase = (seed % 7) * 0.9;
-    const baseWall = 155 - Math.cos(nx * Math.PI + phase) * 35 - Math.sin(ny * Math.PI) * 25;
-    const boxX = 0.22 + ((seed * 23) % 55) / 100;
-    const boxY = 0.25 + ((seed * 41) % 48) / 100;
-    const inBox = Math.abs(nx - boxX) < 0.12 && Math.abs(ny - boxY) < 0.18;
-    return clamp(Math.round(inBox ? 48 : baseWall), 25, 240);
+  function parseFloatPayload(rep) {
+    if (!rep || !rep.payload || rep.payload.length < 4) return null;
+    const v = new DataView(rep.payload.buffer, rep.payload.byteOffset, 4).getFloat32(0, true);
+    return Number.isFinite(v) ? v : null;
+  }
+
+  // Dual-protocol sensor reader: tries opInput_Read (0x9A), then READY_SI (0x99 0x1D)
+  async function readSensorSmart(portIdx) {
+    const r1 = await queryReply(4, [OP_INPUT_READ, 0x00, portIdx, 0x00, 0x00, 0xC0]);
+    const v1 = parseFloatPayload(r1);
+    if (v1 !== null && v1 > 0 && v1 < 255) {
+      return { ok: true, cm: v1, proto: '0x9A', raw: r1.payload };
+    }
+
+    const r2 = await queryReply(4, [OP_INPUT_DEVICE, SUB_READY_SI, 0x00, portIdx, 0x00, 0x00, 0x01, 0xC0]);
+    const v2 = parseFloatPayload(r2);
+    if (v2 !== null && v2 > 0 && v2 < 255) {
+      return { ok: true, cm: v2, proto: 'READY_SI', raw: r2.payload };
+    }
+
+    const raw = (r2 && r2.payload) || (r1 && r1.payload) || new Uint8Array(0);
+    return { ok: false, cm: null, proto: 'NONE', raw };
   }
 
   function motorDir(key, signedPower) {
@@ -637,21 +615,13 @@
     const pwr = clamp(Math.round(motorDir(key, signedPower)), -100, 100);
     if (!force && lastPower[key] === pwr) return;
     lastPower[key] = pwr;
-
-    if (pwr === 0) {
-      await sendCmd([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
-    } else {
-      await sendCmd([
-        OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr),
-        OP_OUTPUT_START, 0x00, mask
-      ]);
-    }
+    if (pwr === 0) await sendCmd([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
+    else await sendCmd([OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr), OP_OUTPUT_START, 0x00, mask]);
   }
 
-  // Startup torque kick for heavy/stiff Motor A
   async function pulseMotor(key, mask, dirSign, durationMs, powerPct) {
-    const kick = key === 'A' ? Math.max(Number($('kickA').value) || 80, powerPct) : powerPct;
-    const pwr = clamp(Math.round(kick), 35, 100) * (dirSign >= 0 ? 1 : -1);
+    const kick = key === 'A' ? Math.max(Number($('kickA').value) || 85, powerPct) : powerPct;
+    const pwr = clamp(Math.round(kick), 40, 100) * (dirSign >= 0 ? 1 : -1);
     await setMotorPower(key, mask, pwr, true);
     await new Promise(res => setTimeout(res, durationMs));
     await setMotorPower(key, mask, 0, true);
@@ -673,34 +643,20 @@
 
   async function runCalibration() {
     if (!connected || isCalibrating) return;
-    isCalibrating = true;
-    mouseEnabled = false;
-    setButtons();
-
+    isCalibrating = true; mouseEnabled = false; setButtons();
     const btn = $('calibBtn');
-    const setPct = (p) => { btn.textContent = `Тест ${Math.round(p)}%`; };
-
     try {
-      log('Тест A (потужний старт) і B (повний хід)...');
-      setPct(10);
-
+      btn.textContent = 'Тест 25%';
       await pulseMotor('A', PORT_A, 1, 550, 90);
       pos.A = normalize360(pos.A + 35);
+      btn.textContent = 'Тест 60%';
+      await pulseMotor('B', PORT_B, 1, 700, 80);
+      pos.B += 18;
+      btn.textContent = 'Тест 90%';
+      await pulseMotor('B', PORT_B, -1, 700, 80);
+      pos.B -= 18;
       updateUI();
-      setPct(45);
-
-      await pulseMotor('B', PORT_B, 1, 750, 80);
-      pos.B += 20;
-      updateUI();
-      setPct(75);
-
-      await pulseMotor('B', PORT_B, -1, 750, 80);
-      pos.B -= 20;
-      updateUI();
-      setPct(100);
-
       log('Тест A+B завершено.');
-      await new Promise(r => setTimeout(r, 200));
     } finally {
       await stopAll(1);
       isCalibrating = false;
@@ -709,33 +665,38 @@
     }
   }
 
+  function generateDemoDist(nx, ny, seed) {
+    const phase = (seed % 7) * 0.9;
+    const baseWall = 155 - Math.cos(nx * Math.PI + phase) * 35 - Math.sin(ny * Math.PI) * 25;
+    const boxX = 0.22 + ((seed * 23) % 55) / 100;
+    const boxY = 0.25 + ((seed * 41) % 48) / 100;
+    const inBox = Math.abs(nx - boxX) < 0.12 && Math.abs(ny - boxY) < 0.18;
+    return clamp(Math.round(inBox ? 48 : baseWall), 25, 240);
+  }
+
   async function scanXY() {
     if (isScanning || isFiring) return;
-    isScanning = true;
-    mouseEnabled = false;
-    demoSceneSeed = (demoSceneSeed + 1) % 10000;
-    initGrid();
-    setButtons();
+    isScanning = true; mouseEnabled = false;
+    demoSeed = (demoSeed + 1) % 10000;
+    initGrid(); setButtons();
+
+    const mode = $('sourceMode').value;
+    const portIdx = Number($('sensorPort').value) || 3;
+    const minA = Number($('minA').value), maxA = Number($('maxA').value);
+    const minB = Number($('minB').value), maxB = Number($('maxB').value);
+    const maxSpd = Number($('speed').value) || 95;
 
     try {
-      const mode = $('sourceMode').value;
-      const minA = Number($('minA').value);
-      const maxA = Number($('maxA').value);
-      const minB = Number($('minB').value);
-      const maxB = Number($('maxB').value);
-      const maxSpd = Number($('speed').value) || 95;
-
       $('stageLabel').textContent = 'SCANNING X+Y...';
-      log(`Сканування ${cols}×${rows} (режим: ${mode}).`);
+      log(`Сканування ${cols}×${rows} (${mode}, IN${portIdx + 1}).`);
+      let liveCount = 0;
 
       for (let r = 0; r < rows; r++) {
         const leftToRight = r % 2 === 0;
         const ny = r / Math.max(1, rows - 1);
         const goalB = maxB - ny * (maxB - minB);
 
-        if (connected && r > 0) {
-          await pulseMotor('B', PORT_B, -1, 220, Math.min(85, maxSpd));
-        }
+        if (connected && r > 0) await pulseMotor('B', PORT_B, -1, 220, Math.min(85, maxSpd));
 
         for (let i = 0; i < cols; i++) {
           if (!isScanning) return;
@@ -743,11 +704,8 @@
           const nx = c / Math.max(1, cols - 1);
           const goalA = minA + nx * (maxA - minA);
 
-          if (connected && i > 0) {
-            await pulseMotor('A', PORT_A, leftToRight ? 1 : -1, 220, maxSpd);
-          } else if (!connected) {
-            await new Promise(res => setTimeout(res, 25));
-          }
+          if (connected && i > 0) await pulseMotor('A', PORT_A, leftToRight ? 1 : -1, 220, maxSpd);
+          else if (!connected) await new Promise(res => setTimeout(res, 25));
 
           pos.A = normalize360(goalA);
           pos.B = goalB;
@@ -758,23 +716,20 @@
 
           let dist = null;
           if (mode === 'demo') {
-            dist = generateDemoDist(nx, ny, demoSceneSeed);
-          } else if (mode === 'noisy') {
-            const base = generateDemoDist(nx, ny, demoSceneSeed);
-            dist = Math.random() < 0.35 ? null : clamp(Math.round(base + (Math.random() - 0.5) * 60), 25, 240);
+            dist = generateDemoDist(nx, ny, demoSeed);
           } else {
-            const reading = await readSensorRaw();
-            dist = reading.ok ? Math.round(reading.cm) : null;
-            $('sensorReadout').textContent = reading.ok
-              ? `IN${Number($('sensorPort').value) + 1}: ${dist} см • OK`
-              : `IN${Number($('sensorPort').value) + 1}: ${reading.reason}`;
+            const res = await readSensorSmart(portIdx);
+            if (res.ok) {
+              dist = Math.round(res.cm);
+              liveCount++;
+              $('sensorReadout').textContent = `IN${portIdx + 1}: ${dist} см (${res.proto})`;
+            } else {
+              $('sensorReadout').textContent = `IN${portIdx + 1}: немає відповіді [${hex(res.raw)}]`;
+            }
           }
 
           heatGrid[r][c] = dist;
-          if (r === Math.floor(rows / 2) && dist !== null) {
-            roomPoints.push({ angle: goalA, dist });
-          }
-
+          if (r === Math.floor(rows / 2) && dist !== null) roomPoints.push({ angle: goalA, dist });
           drawHeatmap(c, r);
           drawRoomTopDown();
           updateUI();
@@ -783,59 +738,42 @@
 
       drawHeatmap(-1, -1);
       $('stageLabel').textContent = 'HEATMAP X+Y • COMPLETE';
-      log('Сканування X+Y завершено.');
+      log(`Сканування завершено. Живих замірів: ${liveCount}.`);
     } finally {
       if (connected) await stopAll(1);
-      isScanning = false;
-      setButtons();
+      isScanning = false; setButtons();
     }
   }
 
   function bindJog(key, mask) {
-    const slider = $('jog' + key);
-    const label = $('jog' + key + 'Label');
-
+    const slider = $('jog' + key), label = $('jog' + key + 'Label');
     const apply = async () => {
       const val = connected ? Number(slider.value) : 0;
-      jogSpeed[key] = val;
-      label.textContent = `${val}%`;
+      jogSpeed[key] = val; label.textContent = `${val}%`;
       if (!connected) return;
-      mouseEnabled = false;
-      setButtons();
+      mouseEnabled = false; setButtons();
       let out = val;
-      if (key === 'A' && val !== 0 && Math.abs(val) < (Number($('kickA').value) || 80)) {
-        out = Math.sign(val) * (Number($('kickA').value) || 80);
-      }
+      if (key === 'A' && val !== 0 && Math.abs(val) < (Number($('kickA').value) || 85)) out = Math.sign(val) * (Number($('kickA').value) || 85);
       await setMotorPower(key, mask, out, true);
     };
-
     const release = async () => {
-      slider.value = 0;
-      jogSpeed[key] = 0;
-      label.textContent = '0%';
+      slider.value = 0; jogSpeed[key] = 0; label.textContent = '0%';
       if (!connected) return;
       await setMotorPower(key, mask, 0, true);
     };
-
-    slider.addEventListener('input', () => { void apply(); });
-    slider.addEventListener('change', () => { void release(); });
-    slider.addEventListener('pointerup', () => { void release(); });
-    slider.addEventListener('pointercancel', () => { void release(); });
+    slider.addEventListener('input', () => void apply());
+    slider.addEventListener('change', () => void release());
+    slider.addEventListener('pointerup', () => void release());
+    slider.addEventListener('pointercancel', () => void release());
   }
-
-  bindJog('A', PORT_A);
-  bindJog('B', PORT_B);
-  bindJog('C', PORT_C);
+  bindJog('A', PORT_A); bindJog('B', PORT_B); bindJog('C', PORT_C);
 
   function saveSettings() {
     const data = {};
-    settingIds.forEach(id => {
-      const el = $(id);
-      data[id] = el.type === 'checkbox' ? el.checked : el.value;
-    });
+    settingIds.forEach(id => { const el = $(id); data[id] = el.type === 'checkbox' ? el.checked : el.value; });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v18=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v18', json); } catch {}
+    document.cookie = `ev3_turret_v19=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v19', json); } catch {}
     $('kickALabel').textContent = `${$('kickA').value}%`;
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
@@ -843,19 +781,16 @@
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v18=([^;]*)/);
-    if (match) raw = decodeURIComponent(match[1]);
-    if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v18'); } catch {}
-    }
+    const m = document.cookie.match(/(?:^|;\s*)ev3_turret_v19=([^;]*)/);
+    if (m) raw = decodeURIComponent(m[1]);
+    if (!raw) { try { raw = localStorage.getItem('ev3_turret_v19'); } catch {} }
     if (raw) {
       try {
         const data = JSON.parse(raw);
         settingIds.forEach(id => {
           if (data[id] !== undefined) {
             const el = $(id);
-            if (el.type === 'checkbox') el.checked = Boolean(data[id]);
-            else el.value = data[id];
+            if (el.type === 'checkbox') el.checked = Boolean(data[id]); else el.value = data[id];
           }
         });
       } catch {}
@@ -876,24 +811,18 @@
   });
 
   $('cTurns').addEventListener('input', () => {
-    const turns = clamp(parseFloat($('cTurns').value) || 0, 0.1, 6);
-    $('cTurnDeg').value = Math.round(turns * 360);
+    $('cTurnDeg').value = Math.round(clamp(parseFloat($('cTurns').value) || 0, 0.1, 6) * 360);
     saveSettings();
   });
-
   $('cTurnDeg').addEventListener('input', () => {
-    const deg = clamp(parseInt($('cTurnDeg').value, 10) || 0, 1, 2160);
-    $('cTurns').value = +(deg / 360).toFixed(2);
+    $('cTurns').value = +(clamp(parseInt($('cTurnDeg').value, 10) || 0, 1, 2160) / 360).toFixed(2);
     saveSettings();
   });
 
   document.querySelectorAll('[data-grab]').forEach(btn => {
     btn.addEventListener('click', () => {
       const el = $(btn.dataset.target);
-      if (el) {
-        el.value = Math.round(pos[btn.dataset.grab]);
-        saveSettings();
-      }
+      if (el) { el.value = Math.round(pos[btn.dataset.grab]); saveSettings(); }
     });
   });
 
@@ -901,7 +830,6 @@
     const now = performance.now();
     const dt = Math.min(0.15, (now - lastTime) / 1000);
     lastTime = now;
-
     if (jogSpeed.A !== 0) pos.A = normalize360(pos.A + jogSpeed.A * 3.5 * dt);
     if (jogSpeed.B !== 0) pos.B += jogSpeed.B * 3.5 * dt;
     if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.5 * dt;
@@ -910,48 +838,36 @@
       ioBusy = true;
       try {
         const maxSpd = Number($('speed').value) || 95;
-        const kick = Number($('kickA').value) || 80;
+        const kick = Number($('kickA').value) || 85;
         const errA = shortestAngleDiff(targetPan, pos.A);
         const errB = targetTilt - pos.B;
-
         let pwrA = Math.abs(errA) > 6 ? clamp(Math.round(errA * 2.2), -maxSpd, maxSpd) : 0;
         if (pwrA !== 0 && Math.abs(pwrA) < kick) pwrA = Math.sign(pwrA) * kick;
-
         let pwrB = Math.abs(errB) > 5 ? clamp(Math.round(errB * 2.0), -maxSpd, maxSpd) : 0;
         if (pwrB !== 0 && Math.abs(pwrB) < 55) pwrB = Math.sign(pwrB) * 55;
-
         await setMotorPower('A', PORT_A, pwrA);
         await setMotorPower('B', PORT_B, pwrB);
-
         pos.A = normalize360(pos.A + pwrA * 3.5 * dt);
         pos.B += pwrB * 3.5 * dt;
-      } finally {
-        ioBusy = false;
-      }
+      } finally { ioBusy = false; }
     }
-
     updateUI();
   }
 
   async function fireShot() {
     if (!connected || isFiring) return;
-    isFiring = true;
-    $('fireBtn').disabled = true;
-    $('stage').classList.add('firing');
+    isFiring = true; $('fireBtn').disabled = true; $('stage').classList.add('firing');
     try {
       const turnDeg = clamp(Math.abs(Number($('cTurnDeg').value) || 360), 1, 2160);
       const powerMag = Number($('cSpeed').value) || 100;
       const durationMs = Math.max(180, Math.round((turnDeg / (powerMag * 3.5)) * 1000));
-
       await setMotorPower('C', PORT_C, powerMag, true);
       await new Promise(r => setTimeout(r, durationMs));
       await setMotorPower('C', PORT_C, 0, true);
-      pos.C += turnDeg;
-      updateUI();
+      pos.C += turnDeg; updateUI();
       log(`Постріл виконано (${powerMag}%, ${turnDeg}°).`);
     } finally {
-      isFiring = false;
-      $('stage').classList.remove('firing');
+      isFiring = false; $('stage').classList.remove('firing');
       if (connected) $('fireBtn').disabled = false;
     }
   }
@@ -971,41 +887,32 @@
   }
 
   function setButtons() {
-    const dis = !connected;
-    const busyLock = isCalibrating || isScanning;
-    $('calibBtn').disabled = dis || busyLock;
-    $('scanBtn').disabled = busyLock;
-    $('readSensorBtn').disabled = dis || busyLock;
+    const dis = !connected, busy = isCalibrating || isScanning;
+    $('calibBtn').disabled = dis || busy;
+    $('scanBtn').disabled = busy;
+    $('readSensorBtn').disabled = dis || busy;
     $('soundBtn').disabled = dis;
-    $('enableBtn').disabled = dis || busyLock;
-    $('fireBtn').disabled = dis || isFiring || busyLock;
-    $('stopBtn').disabled = dis;
-    $('disconnectBtn').disabled = dis;
-    $('zeroAllBtn').disabled = dis || busyLock;
-    $('jogA').disabled = dis || busyLock;
-    $('jogB').disabled = dis || busyLock;
-    $('jogC').disabled = dis || busyLock;
-    document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis || busyLock);
-
+    $('enableBtn').disabled = dis || busy;
+    $('fireBtn').disabled = dis || isFiring || busy;
+    $('stopBtn').disabled = dis; $('disconnectBtn').disabled = dis;
+    $('zeroAllBtn').disabled = dis || busy;
+    $('jogA').disabled = $('jogB').disabled = $('jogC').disabled = dis || busy;
+    document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis || busy);
     $('enableBtn').textContent = mouseEnabled ? 'Мишка активна' : 'Увімкнути мишку';
     $('enableBtn').classList.toggle('primary', mouseEnabled);
     $('stage').classList.toggle('paused', !mouseEnabled);
   }
 
   async function emergencyStop(msg = 'Зупинено') {
-    mouseEnabled = false;
-    isCalibrating = false;
-    isScanning = false;
+    mouseEnabled = isCalibrating = isScanning = false;
     $('calibBtn').textContent = 'Тест A+B';
     try { await stopAll(1); } catch {}
-    setStatus(msg, connected);
-    setButtons();
-    log(msg);
+    setStatus(msg, connected); setButtons(); log(msg);
   }
 
   async function connect() {
     if (!('serial' in navigator)) {
-      alert('Web Serial не підтримується в цьому браузері. Використовуй Chrome або Edge.');
+      showModal('Web Serial недоступний', 'Використовуй Chrome або Edge на ПК.');
       return;
     }
     try {
@@ -1013,12 +920,10 @@
       port = await navigator.serial.requestPort();
       await port.open({ baudRate: 115200 });
       writer = port.writable.getWriter();
-      connected = true;
-      mouseEnabled = false;
+      connected = true; mouseEnabled = false;
       pos.A = pos.B = pos.C = 0;
       lastPower.A = lastPower.B = lastPower.C = null;
-      targetPan = targetTilt = 0;
-      lastTime = performance.now();
+      targetPan = targetTilt = 0; lastTime = performance.now();
 
       void startReadLoop();
       await sendCmd([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
@@ -1028,65 +933,59 @@
       await testSound();
 
       if (aimTimer) clearInterval(aimTimer);
-      aimTimer = setInterval(() => { void servoLoop(); }, 120);
+      aimTimer = setInterval(() => void servoLoop(), 120);
 
-      setStatus('EV3 підключено (Safe Mode)', true);
-      setButtons();
-      updateUI();
+      setStatus('EV3 підключено', true);
+      setButtons(); updateUI();
       log('EV3 підключено.');
     } catch {
-      connected = false;
-      setStatus('Не підключено');
-      setButtons();
+      connected = false; setStatus('Не підключено'); setButtons();
     }
   }
 
   async function disconnect() {
     await emergencyStop('EV3 від’єднано');
-    connected = false;
-    readActive = false;
+    connected = false; readActive = false;
     if (aimTimer) { clearInterval(aimTimer); aimTimer = null; }
     if (reader) { try { await reader.cancel(); } catch {} reader = null; }
     if (writer) { try { writer.releaseLock(); } catch {} writer = null; }
     if (port) { try { await port.close(); } catch {} port = null; }
-    setStatus('Не підключено');
-    setButtons();
+    setStatus('Не підключено'); setButtons();
   }
 
-  $('connectBtn').addEventListener('click', () => { void connect(); });
-  $('calibBtn').addEventListener('click', () => { void runCalibration(); });
-  $('scanBtn').addEventListener('click', () => { void scanXY(); });
+  $('connectBtn').addEventListener('click', () => void connect());
+  $('calibBtn').addEventListener('click', () => void runCalibration());
+  $('scanBtn').addEventListener('click', () => void scanXY());
   $('readSensorBtn').addEventListener('click', async () => {
-    const r = await readSensorRaw();
-    const p = Number($('sensorPort').value) + 1;
-    $('sensorReadout').textContent = r.ok ? `IN${p}: ${r.cm.toFixed(1)} см • OK` : `IN${p}: ${r.reason}`;
-    log(r.ok ? `Перевірка датчика IN${p}: ${r.cm.toFixed(1)} см.` : `Датчик IN${p} не відповів: ${r.reason}.`);
+    const p = Number($('sensorPort').value) || 3;
+    const r = await readSensorSmart(p);
+    if (r.ok) {
+      $('sensorReadout').textContent = `IN${p + 1}: ${r.cm.toFixed(1)} см (${r.proto})`;
+      log(`IN${p + 1} OK [${r.proto}]: ${r.cm.toFixed(1)} см, raw=[${hex(r.raw)}].`);
+    } else {
+      $('sensorReadout').textContent = `IN${p + 1}: немає відповіді [${hex(r.raw)}]`;
+      log(`IN${p + 1} FAIL: raw=[${hex(r.raw)}].`);
+    }
   });
   $('clearMapBtn').addEventListener('click', initGrid);
-  $('soundBtn').addEventListener('click', () => { void testSound(); });
-  $('disconnectBtn').addEventListener('click', () => { void disconnect(); });
-  $('stopBtn').addEventListener('click', () => { void emergencyStop('Аварійна зупинка'); });
-  $('fireBtn').addEventListener('click', () => { void fireShot(); });
+  $('soundBtn').addEventListener('click', () => void testSound());
+  $('disconnectBtn').addEventListener('click', () => void disconnect());
+  $('stopBtn').addEventListener('click', () => void emergencyStop('Аварійна зупинка'));
+  $('fireBtn').addEventListener('click', () => void fireShot());
   $('zeroAllBtn').addEventListener('click', async () => {
-    pos.A = pos.B = pos.C = 0;
-    targetPan = targetTilt = 0;
+    pos.A = pos.B = pos.C = 0; targetPan = targetTilt = 0;
     if (connected) await sendCmd([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
-    updateUI();
-    log('Лічильники скинуто в 0°.');
+    updateUI(); log('Лічильники скинуто в 0°.');
   });
 
   $('enableBtn').addEventListener('click', async () => {
     if (!connected) return;
     mouseEnabled = !mouseEnabled;
     if (mouseEnabled) {
-      await stopAll(1);
-      lastPower.A = lastPower.B = null;
-      targetPan = pos.A;
-      targetTilt = pos.B;
+      await stopAll(1); lastPower.A = lastPower.B = null;
+      targetPan = pos.A; targetTilt = pos.B;
       setStatus('Керування мишкою активне', true);
-    } else {
-      await emergencyStop('Мишку вимкнено');
-    }
+    } else await emergencyStop('Мишку вимкнено');
     setButtons();
   });
 
@@ -1095,36 +994,21 @@
     const rect = $('stage').getBoundingClientRect();
     const px = clamp(e.clientX - rect.left, 0, rect.width);
     const py = clamp(e.clientY - rect.top, 0, rect.height);
-    $('reticle').style.left = `${px}px`;
-    $('reticle').style.top = `${py}px`;
-
-    let nx = px / rect.width;
-    let ny = py / rect.height;
+    $('reticle').style.left = `${px}px`; $('reticle').style.top = `${py}px`;
+    let nx = px / rect.width, ny = py / rect.height;
     if ($('reverseX').checked) nx = 1 - nx;
     if (!$('reverseY').checked) ny = 1 - ny;
-
-    const minA = Number($('minA').value);
-    const maxA = Number($('maxA').value);
-    const minB = Number($('minB').value);
-    const maxB = Number($('maxB').value);
-
-    targetPan = minA + nx * (maxA - minA);
-    targetTilt = minB + ny * (maxB - minB);
+    targetPan = Number($('minA').value) + nx * (Number($('maxA').value) - Number($('minA').value));
+    targetTilt = Number($('minB').value) + ny * (Number($('maxB').value) - Number($('minB').value));
   });
 
   $('stage').addEventListener('mousedown', (e) => {
-    if (e.button === 0 && connected && !isCalibrating && !isScanning) {
-      e.preventDefault();
-      void fireShot();
-    }
+    if (e.button === 0 && connected && !isCalibrating && !isScanning) { e.preventDefault(); void fireShot(); }
   });
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') void emergencyStop('STOP — ESC');
-    else if (e.code === 'Space' && connected && document.activeElement.tagName !== 'INPUT') {
-      e.preventDefault();
-      void fireShot();
-    }
+    else if (e.code === 'Space' && connected && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); void fireShot(); }
   });
 
   loadSettings();
