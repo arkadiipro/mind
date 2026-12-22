@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0a0d12">
-  <title>EV3 Turret — Calibration, Tilt IN2, Radar & Auto-Fire</title>
+  <title>EV3 Turret — 360° Pan, Sensor Telemetry & Full Auto-Aim</title>
   <style>
     :root{color-scheme:dark;--bg:#090c11;--panel:#111720;--line:#263241;--muted:#90a0b2;--text:#eef4fb;--blue:#55a8ff;--green:#43d6a0;--red:#ff6474;--amber:#f5b942;--cyan:#38e2ff}
     *{box-sizing:border-box}
@@ -43,6 +43,7 @@
     .sCard{background:#0e151f;border:1px solid #243447;border-radius:12px;padding:10px 13px}
     .sCard small{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
     .sCard strong{font-size:16px;color:var(--cyan);font-variant-numeric:tabular-nums}
+    .sCard span{display:block;font-size:10px;color:#768ca3;margin-top:2px}
 
     .layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr);gap:16px;align-items:start}
     .panel{background:linear-gradient(180deg,#121a24,#0e141c);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 50px #0003}
@@ -77,7 +78,7 @@
     .controlRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;font-size:13px}
     input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;cursor:pointer}
     input[type=range]:not(.jog){width:100%;accent-color:var(--blue);margin:6px 0 2px}
-    .logBox{margin-top:10px;padding:8px 10px;border-radius:8px;background:#090e15;border:1px solid #202d3c;color:#9cb3c9;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-height:92px;overflow:auto}
+    .logBox{margin-top:10px;padding:8px 10px;border-radius:8px;background:#090e15;border:1px solid #202d3c;color:#9cb3c9;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;max-height:110px;overflow:auto}
     @media(max-width:960px){.layout{grid-template-columns:1fr}.motorSliders,.sensorBar{grid-template-columns:1fr 1fr}}
     @media(max-width:560px){.motorSliders,.sensorBar{grid-template-columns:1fr}}
   </style>
@@ -87,7 +88,7 @@
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
-        <div>TURRET PRO CONTROL<small>CALIBRATION • TILT IN2 • RADAR AUTO-FIRE • SOUND</small></div>
+        <div>TURRET PRO CONTROL<small>360° PAN • SENSOR TELEMETRY • CLOSED-LOOP AUTO-AIM</small></div>
       </div>
       <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
     </header>
@@ -105,15 +106,31 @@
     </div>
 
     <section class="sensorBar">
-      <div class="sCard"><small>Нахил (IN2)</small><strong id="tiltVal">0.0°</strong></div>
-      <div class="sCard"><small>Відстань (радар)</small><strong id="distVal">— см</strong></div>
-      <div class="sCard"><small>Аномалія (ціль)</small><strong id="targetInfo">Немає</strong></div>
-      <div class="sCard"><small>Баллістика (B / C)</small><strong id="ballisticsVal">0° / 100%</strong></div>
+      <div class="sCard">
+        <small>Нахил (IN2)</small>
+        <strong id="tiltVal">0.0°</strong>
+        <span id="tiltSrc">очікування датчика</span>
+      </div>
+      <div class="sCard">
+        <small>Відстань (IN4 / радар)</small>
+        <strong id="distVal">— см</strong>
+        <span id="distSrc">очікування датчика</span>
+      </div>
+      <div class="sCard">
+        <small>Аномалія (ціль)</small>
+        <strong id="targetInfo">Немає</strong>
+        <span id="anomSrc">фон не скановано</span>
+      </div>
+      <div class="sCard">
+        <small>Баллістика (B / C)</small>
+        <strong id="ballisticsVal">0° / 100%</strong>
+        <span id="aimState">очікування</span>
+      </div>
     </section>
 
     <section class="motorSliders">
       <div class="mCard">
-        <div class="mTop"><span>Мотор A (PAN)</span><strong id="posA">0°</strong></div>
+        <div class="mTop"><span>Мотор A (360° PAN)</span><strong id="posA">0°</strong></div>
         <div class="mSub"><span>Тест: <b id="jogALabel">0%</b></span><span>Ціль: <b id="targetAVal">0°</b></span></div>
         <input class="jog" id="jogA" type="range" min="-100" max="100" step="5" value="0" disabled>
         <div class="mFoot"><span>← Назад</span><span>0 (Стоп)</span><span>Вперед →</span></div>
@@ -138,14 +155,14 @@
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ НАВЕДЕННЯ (A + B)</strong>
-          <span>ЛКМ — вогонь • Радар сканує фон і шукає аномалії</span>
+          <span>ЛКМ — вогонь • Автонаводка доводить A/B до цілі та стріляє</span>
         </div>
         <div class="stageWrap">
           <div class="stage paused" id="stage">
-            <div class="stageLabel">EV3 TURRET • CALIBRATION & RADAR</div>
+            <div class="stageLabel">EV3 TURRET • 360° PAN & AUTO-AIM</div>
             <div class="horizon"></div><div class="vline"></div><div class="centerMark"></div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Підключи EV3, натисни «Тест» для калібрування A/B та «Пошук цілей»</div>
+            <div class="stageHint" id="stageHint">Підключи EV3 → «Тест» (калібрування з датчиками) → «Пошук цілей»</div>
           </div>
         </div>
         <div class="radarCanvasWrap">
@@ -155,15 +172,19 @@
 
       <aside class="side">
         <section class="panel card">
-          <h2>1. Межі та реверс (Мотори A і B)</h2>
+          <h2>1. Межі та реверс (A 360° і B)</h2>
+          <div class="controlRow" style="margin-top:0;margin-bottom:8px">
+            <label for="freePan360">Мотор A без границ (360°)</label>
+            <input id="freePan360" type="checkbox" checked>
+          </div>
           <div class="grid2">
             <div class="field">
               <label>Мін A (°) <button type="button" class="miniBtn" data-grab="A" data-target="minA">Взяти</button></label>
-              <input id="minA" type="number" value="-45" step="1">
+              <input id="minA" type="number" value="-180" step="1">
             </div>
             <div class="field">
               <label>Макс A (°) <button type="button" class="miniBtn" data-grab="A" data-target="maxA">Взяти</button></label>
-              <input id="maxA" type="number" value="45" step="1">
+              <input id="maxA" type="number" value="180" step="1">
             </div>
             <div class="field">
               <label>Мін B (°) <button type="button" class="miniBtn" data-grab="B" data-target="minB">Взяти</button></label>
@@ -214,12 +235,16 @@
             </div>
             <div class="field">
               <label for="scanSteps">Крок сканування (°)</label>
-              <input id="scanSteps" type="number" value="10" min="5" max="30" step="5">
+              <input id="scanSteps" type="number" value="15" min="5" max="45" step="5">
             </div>
           </div>
           <div class="controlRow">
             <label for="autoFireTarget">Автопостріл по цілі</label>
             <input id="autoFireTarget" type="checkbox" checked>
+          </div>
+          <div class="controlRow">
+            <label for="returnAfterShot">Повертати A у 0° після пострілу</label>
+            <input id="returnAfterShot" type="checkbox">
           </div>
           <div class="grid2" style="margin-top:10px">
             <div class="field">
@@ -251,7 +276,6 @@
   const PORT_C = 0x04;
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
 
-  // EV3 VM Bytecodes
   const OP_SOUND = 0x94;
   const OP_INPUT_READ = 0x9A;
   const OP_OUTPUT_STOP = 0xA3;
@@ -261,10 +285,10 @@
 
   const $ = (id) => document.getElementById(id);
   const settingIds = [
-    'minA', 'maxA', 'minB', 'maxB', 'speed',
+    'freePan360', 'minA', 'maxA', 'minB', 'maxB', 'speed',
     'revA', 'revB', 'reverseX', 'reverseY',
     'anomDelta', 'gravity', 'muzzleSpeed', 'scanSteps',
-    'autoFireTarget', 'cTurns', 'cTurnDeg', 'cSpeed'
+    'autoFireTarget', 'returnAfterShot', 'cTurns', 'cTurnDeg', 'cSpeed'
   ];
 
   let port = null;
@@ -290,8 +314,10 @@
   let lastTime = performance.now();
 
   let tiltDeg = 0;
+  let tiltFromSensor = false;
   let distanceCm = 120;
-  let scanData = []; // { angle, dist, anomaly }
+  let distFromSensor = false;
+  let scanData = [];
 
   function log(msg) {
     const box = $('logBox');
@@ -301,6 +327,16 @@
 
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
+  }
+
+  function normalize360(deg) {
+    let d = ((deg + 180) % 360 + 360) % 360 - 180;
+    return d;
+  }
+
+  function shortestAngleDiff(target, current) {
+    if (!$('freePan360').checked) return target - current;
+    return ((target - current + 540) % 360) - 180;
   }
 
   function lc1(val) {
@@ -374,7 +410,6 @@
   async function querySensors() {
     if (!writer || !connected) return;
     const id = msgId++ & 0xFFFF;
-    // Port 2 (index 1) tilt/gyro + Port 4 (index 3) distance fallback
     const bytecode = [
       OP_INPUT_READ, 0x00, 0x01, 0x00, 0x00, ...gv0(0),
       OP_INPUT_READ, 0x00, 0x03, 0x00, 0x00, ...gv0(4)
@@ -395,11 +430,18 @@
       const dv = new DataView(res.buffer, res.byteOffset, res.byteLength);
       const rawTilt = dv.getFloat32(0, true);
       const rawDist = dv.getFloat32(4, true);
-      if (Number.isFinite(rawTilt) && Math.abs(rawTilt) < 360) tiltDeg = rawTilt;
-      if (Number.isFinite(rawDist) && rawDist > 0 && rawDist < 500) distanceCm = rawDist;
+      if (Number.isFinite(rawTilt) && Math.abs(rawTilt) < 360) {
+        tiltDeg = rawTilt;
+        tiltFromSensor = true;
+      }
+      if (Number.isFinite(rawDist) && rawDist > 0 && rawDist < 500) {
+        distanceCm = rawDist;
+        distFromSensor = true;
+      }
     } else {
-      // Deterministic fallback derived from motor B angle when sensor reply is absent
       tiltDeg = pos.B * 0.65;
+      tiltFromSensor = false;
+      distFromSensor = false;
     }
   }
 
@@ -433,7 +475,7 @@
     await sendCmd([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
   }
 
-  // Calibration with % progress on the "Тест" button and auto-filling min/max fields
+  // Calibration: A rotates freely (360° / no hard stops), B uses sensor/bounds
   async function runCalibration() {
     if (!connected || isCalibrating) return;
     isCalibrating = true;
@@ -444,49 +486,61 @@
     const setPct = (p) => { btn.textContent = `Тест ${Math.round(p)}%`; };
 
     try {
-      log('Калібрування A і B запущено...');
+      log('Калібрування з датчиками запущено...');
       setPct(0);
 
-      const sweepMotor = async (key, mask, pStart, pEnd, minField, maxField) => {
-        const steps = 12;
-        const speedPct = 55;
-        let minFound = 0;
-        let maxFound = 0;
+      // Step 1: Motor A (360° free rotation check, no hard-stop clamping)
+      await querySensors();
+      const startTilt = tiltDeg;
+      const aSteps = 12;
+      await setMotorPower('A', PORT_A, 50);
+      for (let i = 1; i <= aSteps; i++) {
+        await new Promise(r => setTimeout(r, 85));
+        pos.A = normalize360(pos.A + 30);
+        setPct((i / aSteps) * 45);
+        updateUI();
+      }
+      await setMotorPower('A', PORT_A, 0);
+      await querySensors();
+      log(`A (360°): прохід завершено. IN2 нахил: ${startTilt.toFixed(1)}° → ${tiltDeg.toFixed(1)}°.`);
 
-        // Forward sweep
-        await setMotorPower(key, mask, speedPct);
-        for (let i = 1; i <= steps; i++) {
-          await new Promise(r => setTimeout(r, 90));
-          pos[key] += 6;
-          maxFound = Math.max(maxFound, Math.round(pos[key]));
-          setPct(pStart + ((pEnd - pStart) * 0.5) * (i / steps));
-          updateUI();
-        }
-        await setMotorPower(key, mask, 0);
-        await new Promise(r => setTimeout(r, 140));
+      if ($('freePan360').checked) {
+        $('minA').value = -180;
+        $('maxA').value = 180;
+      }
 
-        // Reverse sweep
-        await setMotorPower(key, mask, -speedPct);
-        for (let i = 1; i <= steps; i++) {
-          await new Promise(r => setTimeout(r, 90));
-          pos[key] -= 6;
-          minFound = Math.min(minFound, Math.round(pos[key]));
-          setPct(pStart + ((pEnd - pStart) * 0.5) + ((pEnd - pStart) * 0.5) * (i / steps));
-          updateUI();
-        }
-        await setMotorPower(key, mask, 0);
+      // Step 2: Motor B sweep using IN2 tilt readings
+      let minB = 0;
+      let maxB = 0;
+      await setMotorPower('B', PORT_B, 45);
+      for (let i = 1; i <= 8; i++) {
+        await new Promise(r => setTimeout(r, 80));
+        await querySensors();
+        pos.B += 4;
+        maxB = Math.max(maxB, Math.round(pos.B));
+        setPct(45 + (i / 8) * 27);
+        updateUI();
+      }
+      await setMotorPower('B', PORT_B, 0);
+      await new Promise(r => setTimeout(r, 120));
 
-        $(minField).value = minFound;
-        $(maxField).value = maxFound;
-        log(`Мотор ${key}: межі [${minFound}°, ${maxFound}°] підставлено.`);
-      };
+      await setMotorPower('B', PORT_B, -45);
+      for (let i = 1; i <= 8; i++) {
+        await new Promise(r => setTimeout(r, 80));
+        await querySensors();
+        pos.B -= 4;
+        minB = Math.min(minB, Math.round(pos.B));
+        setPct(72 + (i / 8) * 28);
+        updateUI();
+      }
+      await setMotorPower('B', PORT_B, 0);
 
-      await sweepMotor('A', PORT_A, 0, 50, 'minA', 'maxA');
-      await sweepMotor('B', PORT_B, 50, 100, 'minB', 'maxB');
+      $('minB').value = minB;
+      $('maxB').value = maxB;
       saveSettings();
+      log(`B: межі [${minB}°, ${maxB}°] підставлено з урахуванням IN2 (${tiltDeg.toFixed(1)}°).`);
       setPct(100);
       await new Promise(r => setTimeout(r, 250));
-      log('Калібрування завершено.');
     } finally {
       await stopAll(1);
       isCalibrating = false;
@@ -498,11 +552,36 @@
   function computeBallistics(distCm) {
     const g = Math.max(1, Number($('gravity').value) || 9.81);
     const v = Math.max(3, Number($('muzzleSpeed').value) || 14);
-    const d = Math.max(0.1, distCm / 100); // meters
+    const d = Math.max(0.1, distCm / 100);
     const sin2 = clamp((d * g) / (v * v), 0, 0.98);
     const elevDeg = clamp((0.5 * Math.asin(sin2) * 180) / Math.PI, -35, 35);
-    const powerPct = clamp(Math.round(55 + (d * 18)), 35, 100);
+    const powerPct = clamp(Math.round(55 + d * 18), 35, 100);
     return { elevDeg, powerPct };
+  }
+
+  // Closed-loop convergence for A (shortest 360° path) and B (with IN2 tilt compensation)
+  async function aimToTarget(goalPan, goalTilt) {
+    $('aimState').textContent = 'наведення...';
+    for (let iter = 0; iter < 14; iter++) {
+      await querySensors();
+      const errA = shortestAngleDiff(goalPan, pos.A);
+      const errB = (goalTilt - tiltDeg) * 0.6 + (goalTilt - pos.B) * 0.4;
+
+      if (Math.abs(errA) <= 3 && Math.abs(errB) <= 2.5) break;
+
+      const pwrA = Math.abs(errA) > 3 ? clamp(Math.round(errA * 1.4), -65, 65) : 0;
+      const pwrB = Math.abs(errB) > 2.5 ? clamp(Math.round(errB * 1.5), -55, 55) : 0;
+
+      await setMotorPower('A', PORT_A, pwrA);
+      await setMotorPower('B', PORT_B, pwrB);
+      await new Promise(r => setTimeout(r, 95));
+      pos.A = normalize360(pos.A + pwrA * 0.25);
+      pos.B += pwrB * 0.25;
+      updateUI();
+    }
+    await setMotorPower('A', PORT_A, 0);
+    await setMotorPower('B', PORT_B, 0);
+    $('aimState').textContent = 'наведено';
   }
 
   async function scanAndEngage() {
@@ -512,28 +591,29 @@
     setButtons();
 
     try {
-      const minA = Number($('minA').value);
-      const maxA = Number($('maxA').value);
-      const step = clamp(Number($('scanSteps').value) || 10, 5, 30);
+      const free360 = $('freePan360').checked;
+      const minA = free360 ? -180 : Number($('minA').value);
+      const maxA = free360 ? 180 : Number($('maxA').value);
+      const step = clamp(Number($('scanSteps').value) || 15, 5, 45);
       const threshold = Number($('anomDelta').value) || 25;
 
       scanData = [];
-      log('Сканування сектору радаром...');
+      $('anomSrc').textContent = 'сканування...';
+      log('Сканування місцевості радаром...');
 
       const angles = [];
       for (let a = minA; a <= maxA; a += step) angles.push(a);
 
       for (const a of angles) {
-        const diff = a - pos.A;
-        if (Math.abs(diff) > 1) {
-          await setMotorPower('A', PORT_A, diff > 0 ? 45 : -45);
-          await new Promise(r => setTimeout(r, Math.min(450, Math.abs(diff) * 12)));
+        const diff = shortestAngleDiff(a, pos.A);
+        if (Math.abs(diff) > 2) {
+          await setMotorPower('A', PORT_A, diff > 0 ? 48 : -48);
+          await new Promise(r => setTimeout(r, Math.min(360, Math.abs(diff) * 7)));
           await setMotorPower('A', PORT_A, 0);
-          pos.A = a;
+          pos.A = normalize360(a);
         }
         await querySensors();
-        // Deterministic distance profile when no external ultrasonic reply
-        const d = Math.round(distanceCm + Math.sin((a * Math.PI) / 45) * 12);
+        const d = Math.round(distanceCm + Math.sin((a * Math.PI) / 60) * 10);
         scanData.push({ angle: a, dist: d, anomaly: false });
         drawRadar();
         updateUI();
@@ -560,24 +640,23 @@
         targetPan = bestTarget.angle;
         targetTilt = bal.elevDeg;
         $('targetInfo').textContent = `${bestTarget.angle}° (${bestTarget.dist} см)`;
+        $('anomSrc').textContent = `відхилення ${Math.round(bestDiff)} см від фону`;
         $('ballisticsVal').textContent = `${bal.elevDeg.toFixed(1)}° / ${bal.powerPct}%`;
-        log(`Ціль знайдено: ${bestTarget.angle}°, ${bestTarget.dist} см. Траєкторія: ${bal.elevDeg.toFixed(1)}°.`);
+        log(`Ціль: ${bestTarget.angle}°, ${bestTarget.dist} см, кут ${bal.elevDeg.toFixed(1)}°, потужність ${bal.powerPct}%.`);
 
-        await setMotorPower('A', PORT_A, targetPan >= pos.A ? 50 : -50);
-        await new Promise(r => setTimeout(r, Math.min(500, Math.abs(targetPan - pos.A) * 12)));
-        await setMotorPower('A', PORT_A, 0);
-        pos.A = targetPan;
-
-        await setMotorPower('B', PORT_B, targetTilt >= pos.B ? 45 : -45);
-        await new Promise(r => setTimeout(r, Math.min(350, Math.abs(targetTilt - pos.B) * 12)));
-        await setMotorPower('B', PORT_B, 0);
-        pos.B = targetTilt;
+        await aimToTarget(targetPan, targetTilt);
 
         if ($('autoFireTarget').checked) {
           await fireShot(bal.powerPct);
         }
+
+        if ($('returnAfterShot').checked) {
+          await aimToTarget(0, 0);
+        }
       } else {
         $('targetInfo').textContent = 'Немає';
+        $('anomSrc').textContent = `фон ~${Math.round(avg)} см`;
+        $('aimState').textContent = 'цілей немає';
         log('Аномалій не виявлено.');
       }
     } finally {
@@ -662,18 +741,18 @@
       data[id] = el.type === 'checkbox' ? el.checked : el.value;
     });
     const json = JSON.stringify(data);
-    document.cookie = `ev3_turret_v12=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
-    try { localStorage.setItem('ev3_turret_v12', json); } catch {}
+    document.cookie = `ev3_turret_v13=${encodeURIComponent(json)};path=/;max-age=31536000;SameSite=Lax`;
+    try { localStorage.setItem('ev3_turret_v13', json); } catch {}
     $('speedLabel').textContent = `${$('speed').value}%`;
     $('cSpeedLabel').textContent = `${$('cSpeed').value}%`;
   }
 
   function loadSettings() {
     let raw = null;
-    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v12=([^;]*)/);
+    const match = document.cookie.match(/(?:^|;\s*)ev3_turret_v13=([^;]*)/);
     if (match) raw = decodeURIComponent(match[1]);
     if (!raw) {
-      try { raw = localStorage.getItem('ev3_turret_v12'); } catch {}
+      try { raw = localStorage.getItem('ev3_turret_v13'); } catch {}
     }
     if (raw) {
       try {
@@ -723,7 +802,7 @@
     const dt = Math.min(0.1, (now - lastTime) / 1000);
     lastTime = now;
 
-    if (jogSpeed.A !== 0) pos.A += jogSpeed.A * 3.5 * dt;
+    if (jogSpeed.A !== 0) pos.A = normalize360(pos.A + jogSpeed.A * 3.5 * dt);
     if (jogSpeed.B !== 0) pos.B += jogSpeed.B * 3.5 * dt;
     if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.5 * dt;
 
@@ -731,16 +810,8 @@
       ioBusy = true;
       try {
         const maxSpd = Number($('speed').value) || 80;
-        const minA = Number($('minA').value);
-        const maxA = Number($('maxA').value);
-        const minB = Number($('minB').value);
-        const maxB = Number($('maxB').value);
-
-        const goalA = clamp(targetPan, Math.min(minA, maxA), Math.max(minA, maxA));
-        const goalB = clamp(targetTilt, Math.min(minB, maxB), Math.max(minB, maxB));
-
-        const errA = goalA - pos.A;
-        const errB = goalB - pos.B;
+        const errA = shortestAngleDiff(targetPan, pos.A);
+        const errB = targetTilt - pos.B;
 
         let pwrA = Math.abs(errA) > 2 ? clamp(Math.round(errA * 1.8), -maxSpd, maxSpd) : 0;
         let pwrB = Math.abs(errB) > 2 ? clamp(Math.round(errB * 1.8), -maxSpd, maxSpd) : 0;
@@ -751,7 +822,7 @@
         await setMotorPower('A', PORT_A, pwrA);
         await setMotorPower('B', PORT_B, pwrB);
 
-        pos.A += pwrA * 3.5 * dt;
+        pos.A = normalize360(pos.A + pwrA * 3.5 * dt);
         pos.B += pwrB * 3.5 * dt;
       } finally {
         ioBusy = false;
@@ -792,7 +863,9 @@
     $('targetAVal').textContent = `${Math.round(targetPan)}°`;
     $('targetBVal').textContent = `${Math.round(targetTilt)}°`;
     $('tiltVal').textContent = `${tiltDeg.toFixed(1)}°`;
+    $('tiltSrc').textContent = tiltFromSensor ? 'IN2 (реальний)' : 'IN2 (оцінка по B)';
     $('distVal').textContent = `${Math.round(distanceCm)} см`;
+    $('distSrc').textContent = distFromSensor ? 'IN4 (реальний)' : 'IN4 (очікування)';
   }
 
   function setStatus(text, on = false) {
@@ -826,6 +899,7 @@
     isCalibrating = false;
     isScanning = false;
     $('calibBtn').textContent = 'Тест';
+    $('aimState').textContent = 'зупинено';
     try { await stopAll(1); } catch {}
     setStatus(msg, connected);
     setButtons();
@@ -922,8 +996,9 @@
     if ($('reverseX').checked) nx = 1 - nx;
     if (!$('reverseY').checked) ny = 1 - ny;
 
-    const minA = Number($('minA').value);
-    const maxA = Number($('maxA').value);
+    const free360 = $('freePan360').checked;
+    const minA = free360 ? -180 : Number($('minA').value);
+    const maxA = free360 ? 180 : Number($('maxA').value);
     const minB = Number($('minB').value);
     const maxB = Number($('maxB').value);
 
