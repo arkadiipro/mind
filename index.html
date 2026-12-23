@@ -4,168 +4,94 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#070a10">
-  <title>EV3 Turret Control — v9 (Fixed Mouse Oscillation + Cookie Persistence)</title>
+  <title>EV3 Turret Control — v10 (Fixed Sensor + Scan + C Pre-fire + Stall)</title>
   <style>
-    :root {
-      color-scheme: dark;
-      --bg: #070a10; --panel: #0e141e; --panel2: #121a26; --line: #223042;
-      --muted: #8ea1b5; --text: #eef5fc; --cyan: #38e2ff; --green: #00e676; --red: #ff5277;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background:
-        radial-gradient(900px 480px at 15% -120px, #0d3a54 0%, transparent 65%),
-        radial-gradient(700px 420px at 90% -100px, #241645 0%, transparent 60%),
-        var(--bg);
-      color: var(--text);
-      font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
-      min-height: 100vh;
-    }
-    .app { max-width: 1380px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
-    header {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-      background: linear-gradient(180deg, #101824, #0c121a);
-      border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px;
-    }
-    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; letter-spacing: .07em; }
-    .logo {
-      width: 40px; height: 40px; border-radius: 11px;
-      border: 1px solid #38e2ff66; background: #0a2233; color: var(--cyan);
-      display: grid; place-items: center; font-size: 13px;
-    }
-    .brand small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .12em; margin-top: 2px; }
-    .headerRight { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: #5b6b7f; transition: .2s; }
-    .dot.on { background: var(--green); box-shadow: 0 0 0 4px #00e67630, 0 0 10px #00e676; }
-
-    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
-    button {
-      border: 1px solid var(--line); border-radius: 10px;
-      background: #141e2b; color: var(--text);
-      padding: 8px 13px; font: inherit; font-weight: 700; font-size: 13px;
-      cursor: pointer; transition: .15s ease; display: inline-flex; align-items: center; gap: 6px;
-    }
-    button:hover:not(:disabled) { border-color: var(--cyan); transform: translateY(-1px); }
-    button:disabled { opacity: .4; cursor: not-allowed; }
-    .primary { background: #0e4f6e; border-color: var(--cyan); color: #e6fbff; }
-    .sound { background: #1e2736; border-color: #3a516c; color: #c7e6ff; }
-    .calib { background: #123640; border-color: #2ea3b8; color: #c9f7ff; }
-    .radarBtn { background: #16294a; border-color: var(--cyan); color: #d6f6ff; }
-    .paletteBtn { background: #22193d; border-color: #9c66ff; color: #ebd9ff; }
-    .fire { background: #7a1c30; border-color: var(--red); color: #fff; }
-    .danger { background: #301722; border-color: #9c334b; color: #ffd9e2; }
-    .miniBtn { padding: 3px 7px; font-size: 11px; border-radius: 6px; background: #182536; border-color: #2d4561; color: #a9d2ff; }
-
-    .motorSliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .mCard {
-      background: linear-gradient(180deg, var(--panel2), var(--panel));
-      border: 1px solid var(--line); border-radius: 13px; padding: 12px 14px;
-    }
-    .mTop { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
-    .mTop span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
-    .mTop strong { font-size: 18px; color: var(--green); font-variant-numeric: tabular-nums; }
-    .mSub { display: flex; justify-content: space-between; font-size: 11px; color: #8aa2ba; margin-bottom: 6px; }
-    input[type=range] { width: 100%; accent-color: var(--cyan); cursor: pointer; margin: 4px 0; }
-    .mFoot { display: flex; justify-content: space-between; font-size: 10px; color: #6e859c; }
-
-    .layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr); gap: 14px; align-items: start; }
-    .panel {
-      background: linear-gradient(180deg, var(--panel2), var(--panel));
-      border: 1px solid var(--line); border-radius: 15px; overflow: hidden;
-    }
-    .panelHead {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 11px 15px; border-bottom: 1px solid var(--line); gap: 10px; flex-wrap: wrap;
-    }
-    .panelHead strong { font-size: 12px; letter-spacing: .09em; color: #c4dcf2; }
-    .liveDist { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-    .liveBarWrap { width: 115px; height: 9px; background: #080d14; border: 1px solid #293d54; border-radius: 999px; overflow: hidden; }
-    .liveBar { height: 100%; width: 0%; background: var(--green); transition: width .12s, background-color .12s; }
-
-    .stageWrap { padding: 13px; }
-    .stage {
-      position: relative; width: 100%; aspect-ratio: 16/10; min-height: 290px; max-height: 460px;
-      overflow: hidden; border: 1px solid #304966; border-radius: 12px;
-      background: #060a11; cursor: crosshair; touch-action: none; user-select: none;
-    }
-    canvas#heatCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
-    .stageGrid {
-      position: absolute; inset: 0; pointer-events: none;
-      background-image: linear-gradient(#6ea4d012 1px, transparent 1px), linear-gradient(90deg, #6ea4d012 1px, transparent 1px);
-      background-size: 36px 36px;
-    }
-    .horizon { position: absolute; left: 6%; right: 6%; top: 50%; height: 1px; background: #8bb8df33; pointer-events: none; }
-    .vline { position: absolute; top: 6%; bottom: 6%; left: 50%; width: 1px; background: #8bb8df33; pointer-events: none; }
-    .reticle {
-      position: absolute; left: 50%; top: 50%; width: 54px; height: 54px;
-      transform: translate(-50%, -50%); border: 1.5px solid #fff; border-radius: 50%;
-      pointer-events: none; transition: border-color .12s, box-shadow .12s;
-    }
-    .reticle:before, .reticle:after { content: ""; position: absolute; background: #fff; }
-    .reticle:before { width: 14px; height: 1.5px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-    .reticle:after { height: 14px; width: 1.5px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-    .stage.firing .reticle { border-color: var(--red); box-shadow: 0 0 24px #ff527788; }
-    .stage.locked .reticle { border-color: var(--green); box-shadow: 0 0 22px #00e67666; }
-    .stageLabel { position: absolute; z-index: 2; left: 12px; top: 10px; color: #dbeafe; font-size: 10px; font-weight: 800; letter-spacing: .13em; pointer-events: none; }
-    .stageHint { position: absolute; z-index: 2; left: 12px; bottom: 10px; color: #cbd5e1; font-size: 11px; pointer-events: none; }
-
-    .roomWrap { padding: 13px; border-top: 1px solid var(--line); }
-    .roomHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 11px; color: var(--muted); gap: 8px; flex-wrap: wrap; }
-    canvas#roomCanvas { width: 100%; height: 300px; display: block; border: 1px solid #283c54; border-radius: 12px; background: #060a10; }
-
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); background: #0b1018; }
-    .tabBtn {
-      border: 0; border-radius: 0; background: transparent; color: var(--muted);
-      padding: 11px 8px; font-size: 12px; font-weight: 700; justify-content: center;
-      border-bottom: 2px solid transparent; transform: none !important;
-    }
-    .tabBtn.active { color: var(--cyan); background: #111b28; border-bottom-color: var(--cyan); }
-    .tabPane { display: none; padding: 14px; }
-    .tabPane.active { display: block; }
-
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
-    input[type=number], select {
-      width: 100%; background: #080d14; border: 1px solid var(--line);
-      border-radius: 8px; color: var(--text); padding: 7px 9px; font: inherit; font-weight: 600;
-    }
-    .controlRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; font-size: 13px; }
-    input[type=checkbox] { accent-color: var(--cyan); width: 16px; height: 16px; cursor: pointer; }
-    .sensorBadge {
-      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
-      border-radius: 999px; font-size: 11px; font-weight: 700;
-      background: #0c1724; border: 1px solid #28405c; color: #9bc4e8;
-    }
-    .sensorBadge.alert { background: #301320; border-color: var(--red); color: #ffb3c4; }
-    .logBox {
-      margin-top: 12px; padding: 9px 10px; border-radius: 9px;
-      background: #070b12; border: 1px solid #1e2b3c; color: #99b2cc;
-      font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      max-height: 200px; overflow: auto; white-space: pre-wrap;
-    }
-    .modalBackdrop {
-      position: fixed; inset: 0; background: #000a; backdrop-filter: blur(4px);
-      display: none; align-items: center; justify-content: center; z-index: 99; padding: 16px;
-    }
-    .modalBackdrop.open { display: flex; }
-    .modalCard {
-      background: #0f1722; border: 1px solid #2f4d6e; border-radius: 15px;
-      padding: 18px; max-width: 520px; width: 100%;
-    }
-    .modalCard h3 { margin: 0 0 10px; font-size: 15px; color: var(--cyan); }
-    .modalCard p { margin: 0 0 14px; color: #cbd5e1; font-size: 13px; }
-    .modalFoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-    .legendGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 6px; margin-top: 10px; }
-    .legItem {
-      display: flex; align-items: center; gap: 7px; font-size: 11px; color: #dbeafe;
-      background: #080d14; border: 1px solid #1e2c3e; border-radius: 8px; padding: 5px 7px;
-    }
-    .legSwatch { width: 13px; height: 13px; border-radius: 4px; flex: 0 0 auto; border: 1px solid #0008; }
-    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } .motorSliders { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 600px) { .motorSliders { grid-template-columns: 1fr; } .grid2 { grid-template-columns: 1fr; } }
+    :root { color-scheme:dark; --bg:#070a10; --panel:#0e141e; --panel2:#121a26; --line:#223042; --muted:#8ea1b5; --text:#eef5fc; --cyan:#38e2ff; --green:#00e676; --red:#ff5277; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:radial-gradient(900px 480px at 15% -120px,#0d3a54 0%,transparent 65%),radial-gradient(700px 420px at 90% -100px,#241645 0%,transparent 60%),var(--bg); color:var(--text); font:14px/1.45 Inter,ui-sans-serif,system-ui,sans-serif; min-height:100vh; }
+    .app { max-width:1380px; margin:0 auto; padding:16px; display:grid; gap:14px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:linear-gradient(180deg,#101824,#0c121a); border:1px solid var(--line); border-radius:14px; padding:12px 16px; }
+    .brand { display:flex; align-items:center; gap:12px; font-weight:800; letter-spacing:.07em; }
+    .logo { width:40px; height:40px; border-radius:11px; border:1px solid #38e2ff66; background:#0a2233; color:var(--cyan); display:grid; place-items:center; font-size:13px; }
+    .brand small { display:block; font-size:11px; color:var(--muted); font-weight:600; letter-spacing:.12em; margin-top:2px; }
+    .headerRight { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .status { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; font-weight:600; }
+    .dot { width:9px; height:9px; border-radius:50%; background:#5b6b7f; transition:.2s; }
+    .dot.on { background:var(--green); box-shadow:0 0 0 4px #00e67630,0 0 10px #00e676; }
+    .toolbar { display:flex; gap:8px; flex-wrap:wrap; }
+    button { border:1px solid var(--line); border-radius:10px; background:#141e2b; color:var(--text); padding:8px 13px; font:inherit; font-weight:700; font-size:13px; cursor:pointer; transition:.15s ease; display:inline-flex; align-items:center; gap:6px; }
+    button:hover:not(:disabled) { border-color:var(--cyan); transform:translateY(-1px); }
+    button:disabled { opacity:.4; cursor:not-allowed; }
+    .primary { background:#0e4f6e; border-color:var(--cyan); color:#e6fbff; }
+    .sound { background:#1e2736; border-color:#3a516c; color:#c7e6ff; }
+    .calib { background:#123640; border-color:#2ea3b8; color:#c9f7ff; }
+    .radarBtn { background:#16294a; border-color:var(--cyan); color:#d6f6ff; }
+    .paletteBtn { background:#22193d; border-color:#9c66ff; color:#ebd9ff; }
+    .fire { background:#7a1c30; border-color:var(--red); color:#fff; }
+    .danger { background:#301722; border-color:#9c334b; color:#ffd9e2; }
+    .miniBtn { padding:3px 7px; font-size:11px; border-radius:6px; background:#182536; border-color:#2d4561; color:#a9d2ff; }
+    .motorSliders { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+    .mCard { position:relative; background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:13px; padding:12px 14px; transition:border-color .2s,background .2s; }
+    .mCard.stalled { border-color:var(--red); background:linear-gradient(180deg,#2a1215,#1a0a0c); animation:stallPulse 1.2s infinite; }
+    @keyframes stallPulse { 0%,100% { box-shadow:0 0 0 0 rgba(255,82,119,.5); } 50% { box-shadow:0 0 0 10px rgba(255,82,119,0); } }
+    .stallBadge { position:absolute; top:8px; right:8px; display:none; padding:2px 8px; background:var(--red); color:#fff; border-radius:5px; font-size:10px; font-weight:800; letter-spacing:.05em; }
+    .stallBadge.show { display:inline-block; }
+    .mTop { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:4px; padding-right:60px; }
+    .mTop span { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; font-weight:800; }
+    .mTop strong { font-size:18px; color:var(--green); font-variant-numeric:tabular-nums; }
+    .mSub { display:flex; justify-content:space-between; font-size:11px; color:#8aa2ba; margin-bottom:6px; }
+    input[type=range] { width:100%; accent-color:var(--cyan); cursor:pointer; margin:4px 0; }
+    .mFoot { display:flex; justify-content:space-between; font-size:10px; color:#6e859c; }
+    .layout { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr); gap:14px; align-items:start; }
+    .panel { background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:15px; overflow:hidden; }
+    .panelHead { display:flex; align-items:center; justify-content:space-between; padding:11px 15px; border-bottom:1px solid var(--line); gap:10px; flex-wrap:wrap; }
+    .panelHead strong { font-size:12px; letter-spacing:.09em; color:#c4dcf2; }
+    .liveDist { display:flex; align-items:center; gap:10px; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .liveBarWrap { width:115px; height:9px; background:#080d14; border:1px solid #293d54; border-radius:999px; overflow:hidden; }
+    .liveBar { height:100%; width:0%; background:var(--green); transition:width .12s,background-color .12s; }
+    .stageWrap { padding:13px; }
+    .stage { position:relative; width:100%; aspect-ratio:16/10; min-height:290px; max-height:460px; overflow:hidden; border:1px solid #304966; border-radius:12px; background:#060a11; cursor:crosshair; touch-action:none; user-select:none; }
+    canvas#heatCanvas { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
+    .stageGrid { position:absolute; inset:0; pointer-events:none; background-image:linear-gradient(#6ea4d012 1px,transparent 1px),linear-gradient(90deg,#6ea4d012 1px,transparent 1px); background-size:36px 36px; }
+    .horizon { position:absolute; left:6%; right:6%; top:50%; height:1px; background:#8bb8df33; pointer-events:none; }
+    .vline { position:absolute; top:6%; bottom:6%; left:50%; width:1px; background:#8bb8df33; pointer-events:none; }
+    .reticle { position:absolute; left:50%; top:50%; width:54px; height:54px; transform:translate(-50%,-50%); border:1.5px solid #fff; border-radius:50%; pointer-events:none; transition:border-color .12s,box-shadow .12s; }
+    .reticle:before,.reticle:after { content:""; position:absolute; background:#fff; }
+    .reticle:before { width:14px; height:1.5px; left:50%; top:50%; transform:translate(-50%,-50%); }
+    .reticle:after { height:14px; width:1.5px; left:50%; top:50%; transform:translate(-50%,-50%); }
+    .stage.firing .reticle { border-color:var(--red); box-shadow:0 0 24px #ff527788; }
+    .stage.locked .reticle { border-color:var(--green); box-shadow:0 0 22px #00e67666; }
+    .stageLabel { position:absolute; z-index:2; left:12px; top:10px; color:#dbeafe; font-size:10px; font-weight:800; letter-spacing:.13em; pointer-events:none; }
+    .stageHint { position:absolute; z-index:2; left:12px; bottom:10px; color:#cbd5e1; font-size:11px; pointer-events:none; }
+    .roomWrap { padding:13px; border-top:1px solid var(--line); }
+    .roomHead { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:11px; color:var(--muted); gap:8px; flex-wrap:wrap; }
+    canvas#roomCanvas { width:100%; height:300px; display:block; border:1px solid #283c54; border-radius:12px; background:#060a10; }
+    .tabs { display:grid; grid-template-columns:repeat(3,1fr); border-bottom:1px solid var(--line); background:#0b1018; }
+    .tabBtn { border:0; border-radius:0; background:transparent; color:var(--muted); padding:11px 8px; font-size:12px; font-weight:700; justify-content:center; border-bottom:2px solid transparent; transform:none !important; }
+    .tabBtn.active { color:var(--cyan); background:#111b28; border-bottom-color:var(--cyan); }
+    .tabPane { display:none; padding:14px; }
+    .tabPane.active { display:block; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .field { display:flex; flex-direction:column; gap:4px; }
+    .field label { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; }
+    input[type=number],select { width:100%; background:#080d14; border:1px solid var(--line); border-radius:8px; color:var(--text); padding:7px 9px; font:inherit; font-weight:600; }
+    .controlRow { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:9px; font-size:13px; }
+    input[type=checkbox] { accent-color:var(--cyan); width:16px; height:16px; cursor:pointer; }
+    .sensorBadge { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px; font-size:11px; font-weight:700; background:#0c1724; border:1px solid #28405c; color:#9bc4e8; }
+    .sensorBadge.alert { background:#301320; border-color:var(--red); color:#ffb3c4; }
+    .logBox { margin-top:12px; padding:9px 10px; border-radius:9px; background:#070b12; border:1px solid #1e2b3c; color:#99b2cc; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; max-height:200px; overflow:auto; white-space:pre-wrap; }
+    .modalBackdrop { position:fixed; inset:0; background:#000a; backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:99; padding:16px; }
+    .modalBackdrop.open { display:flex; }
+    .modalCard { background:#0f1722; border:1px solid #2f4d6e; border-radius:15px; padding:18px; max-width:520px; width:100%; }
+    .modalCard h3 { margin:0 0 10px; font-size:15px; color:var(--cyan); }
+    .modalCard p { margin:0 0 14px; color:#cbd5e1; font-size:13px; }
+    .modalFoot { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+    .legendGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(105px,1fr)); gap:6px; margin-top:10px; }
+    .legItem { display:flex; align-items:center; gap:7px; font-size:11px; color:#dbeafe; background:#080d14; border:1px solid #1e2c3e; border-radius:8px; padding:5px 7px; }
+    .legSwatch { width:13px; height:13px; border-radius:4px; flex:0 0 auto; border:1px solid #0008; }
+    .hint { margin-top:12px; padding:9px 10px; background:#0a1622; border:1px solid #1e3a52; border-radius:8px; font-size:11px; color:#8ea1b5; }
+    @media (max-width:980px) { .layout { grid-template-columns:1fr; } .motorSliders { grid-template-columns:1fr 1fr; } }
+    @media (max-width:600px) { .motorSliders { grid-template-columns:1fr; } .grid2 { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
@@ -174,8 +100,8 @@
       <div class="brand">
         <div class="logo">EV3</div>
         <div>
-          TURRET BT CONTROL v9
-          <small>ФІКС МИШКІ (без осциляції) • КУКІ + localStorage • КАЛІБР B • A=±180°</small>
+          TURRET BT CONTROL v10
+          <small>ФІКС ДАТЧИКА (правильний байткод) • КАЛІБР→ЦЕНТР • C PRE-FIRE • СТОПОР</small>
         </div>
       </div>
       <div class="headerRight">
@@ -187,7 +113,7 @@
     <div class="toolbar">
       <button class="primary" id="connectBtn">Підключити EV3</button>
       <button class="sound" id="soundBtn" disabled>Тест звук</button>
-      <button class="calib" id="calibBtn" disabled>Калібр B (висота)</button>
+      <button class="calib" id="calibBtn" disabled>Калібр B → центр</button>
       <button class="radarBtn" id="scanBtn">Плавне сканування</button>
       <button class="paletteBtn" id="paletteBtn">Кольори (5 см)</button>
       <button id="enableBtn" disabled>Мишка: ВИМК</button>
@@ -198,19 +124,22 @@
     </div>
 
     <section class="motorSliders">
-      <div class="mCard">
+      <div class="mCard" id="mCardA">
+        <span class="stallBadge" id="stallBadgeA"></span>
         <div class="mTop"><span>Мотор A — X (Боки)</span><strong id="posA">0°</strong></div>
         <div class="mSub"><span>Тест: <b id="jogALabel">0%</b></span><span>Ціль: <b id="targetAVal">0°</b></span></div>
         <input id="jogA" type="range" min="-100" max="100" step="5" value="0" disabled>
         <div class="mFoot"><span>← Мін A</span><span>0</span><span>Макс A →</span></div>
       </div>
-      <div class="mCard">
+      <div class="mCard" id="mCardB">
+        <span class="stallBadge" id="stallBadgeB"></span>
         <div class="mTop"><span>Мотор B — Y (Висота)</span><strong id="posB">0°</strong></div>
         <div class="mSub"><span>Тест: <b id="jogBLabel">0%</b></span><span>Ціль: <b id="targetBVal">0°</b></span></div>
         <input id="jogB" type="range" min="-100" max="100" step="5" value="0" disabled>
         <div class="mFoot"><span>↓ Мін B</span><span>0</span><span>Макс B ↑</span></div>
       </div>
-      <div class="mCard">
+      <div class="mCard" id="mCardC">
+        <span class="stallBadge" id="stallBadgeC"></span>
         <div class="mTop"><span>Мотор C — Залп</span><strong id="posC">0°</strong></div>
         <div class="mSub"><span>Тест: <b id="jogCLabel">0%</b></span><span>Обороти: <b id="posCTurns">0.00 об.</b></span></div>
         <input id="jogC" type="range" min="-100" max="100" step="5" value="0" disabled>
@@ -232,9 +161,9 @@
             <canvas id="heatCanvas" width="960" height="600"></canvas>
             <div class="stageGrid"></div>
             <div class="horizon"></div><div class="vline"></div>
-            <div class="stageLabel" id="stageLabel">READY • v9</div>
+            <div class="stageLabel" id="stageLabel">READY • v10</div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Рухай мишкою по полю — турель плавно слідує • клік = залп C</div>
+            <div class="stageHint" id="stageHint">Рухай мишкою по полю — турель слідує • клік = залп C</div>
           </div>
         </div>
         <div class="roomWrap">
@@ -258,9 +187,9 @@
             <div class="field">
               <label for="sensorMode">Тип датчика</label>
               <select id="sensorMode">
-                <option value="us_cm" selected>Ultrasonic (см, 0x1D)</option>
-                <option value="ir_prox">Infrared (%, 0x21)</option>
-                <option value="gyro_angle">Gyro (° , 0x20)</option>
+                <option value="us_cm" selected>Ultrasonic (см)</option>
+                <option value="ir_prox">Infrared (%)</option>
+                <option value="gyro_angle">Gyro (°)</option>
                 <option value="demo">Демо-режим (без EV3)</option>
               </select>
             </div>
@@ -283,15 +212,19 @@
               </select>
             </div>
             <div class="field">
-              <label for="scanRows">Рядки по Y</label>
+              <label for="scanRows">Ярусів по Y</label>
               <select id="scanRows">
-                <option value="3">3 проходи</option>
-                <option value="5" selected>5 проходів</option>
-                <option value="7">7 проходів</option>
+                <option value="3">3 кроки</option>
+                <option value="4">4 кроки</option>
+                <option value="5" selected>5 кроків</option>
+                <option value="6">6 кроків</option>
+                <option value="8">8 кроків (12.5° для 100°)</option>
+                <option value="10">10 кроків</option>
               </select>
             </div>
           </div>
 
+          <div class="controlRow"><label for="scanStartAtMin">Старт скану знизу (мін B)</label><input id="scanStartAtMin" type="checkbox" checked></div>
           <div class="controlRow"><label for="scanSpeed">Швидкість A (скан)</label><strong id="scanSpeedLabel">45%</strong></div>
           <input id="scanSpeed" type="range" min="25" max="85" step="5" value="45">
           <div class="controlRow"><label for="tiltPowerB">Сила кроку B (скан)</label><strong id="tiltPowerBLabel">75%</strong></div>
@@ -302,8 +235,8 @@
           <div class="controlRow"><label for="debugSensor">Debug: логувати сирі фрейми</label><input id="debugSensor" type="checkbox"></div>
 
           <div class="grid2" style="margin-top:10px">
-            <div class="field"><label for="triggerCm">Поріг цілі</label><input id="triggerCm" type="number" value="45" min="3" max="250"></div>
-            <div class="field"><label for="deltaThreshold">Поріг Δ</label><input id="deltaThreshold" type="number" value="10" min="2" max="100"></div>
+            <div class="field"><label for="triggerCm">Поріг цілі (см)</label><input id="triggerCm" type="number" value="45" min="3" max="250"></div>
+            <div class="field"><label for="deltaThreshold">Поріг Δ (см)</label><input id="deltaThreshold" type="number" value="10" min="2" max="100"></div>
           </div>
 
           <div style="display:flex;gap:8px;margin-top:12px">
@@ -313,10 +246,6 @@
         </div>
 
         <div class="tabPane" id="motionTab">
-          <div class="controlRow" style="margin-top:0;margin-bottom:8px">
-            <label for="freePan360">A без меж (тільки для скану)</label>
-            <input id="freePan360" type="checkbox">
-          </div>
           <div class="grid2">
             <div class="field"><label>Мін A (°) <button type="button" class="miniBtn" data-grab="A" data-target="minA">Взяти</button></label><input id="minA" type="number" value="-180"></div>
             <div class="field"><label>Макс A (°) <button type="button" class="miniBtn" data-grab="A" data-target="maxA">Взяти</button></label><input id="maxA" type="number" value="180"></div>
@@ -329,18 +258,20 @@
           <div class="controlRow"><label for="revB">Реверс B (Y)</label><input id="revB" type="checkbox"></div>
           <div class="controlRow"><label for="reverseX">Інверт миші X</label><input id="reverseX" type="checkbox"></div>
           <div class="controlRow"><label for="reverseY">Інверт миші Y</label><input id="reverseY" type="checkbox"></div>
-          <div style="margin-top:12px;padding:9px 10px;background:#0a1622;border:1px solid #1e3a52;border-radius:8px;font-size:11px;color:#8ea1b5">
-            <b style="color:#c4dcf2">Порада:</b> якщо турель все одно «перелітає» — зменш <b>Макс. швидкість</b> до 40–50%. Це зменшить розсинхрон між софтом і реальним мотором.
-          </div>
+          <div class="hint"><b style="color:#c4dcf2">Порада:</b> якщо турель перелітає — зменш <b>Макс. швидкість</b> до 40–50%. Якщо B майже не рухається — переконайся що <b>revB</b> вимкнено і <b>Макс. швидкість</b> ≥ 60%.</div>
         </div>
 
         <div class="tabPane" id="fireTab">
           <div class="grid2">
-            <div class="field"><label for="cTurns">Обороти C</label><input id="cTurns" type="number" value="1" min="0.1" max="6" step="0.1"></div>
+            <div class="field"><label for="cTurns">Обороти C (1 = 360°)</label><input id="cTurns" type="number" value="1" min="0.1" max="10" step="0.1"></div>
             <div class="field"><label for="cSpeed">Потужність C (%)</label><input id="cSpeed" type="number" value="100" min="20" max="100" step="5"></div>
+            <div class="field"><label for="cPreFire">Перед-вістріл (°)</label><input id="cPreFire" type="number" value="0" min="-360" max="360" step="15"></div>
+            <div class="field"><label for="cPreFireSpeed">Швидкість пре-вістрілу (%)</label><input id="cPreFireSpeed" type="number" value="80" min="30" max="100" step="5"></div>
           </div>
+          <div class="controlRow"><label for="cPreFireEnabled">Рухати до перед-вістрілу перед залпом</label><input id="cPreFireEnabled" type="checkbox"></div>
           <div class="controlRow"><label for="fireCooldownMs">Пауза авто-залпу (мс)</label><input id="fireCooldownMs" type="number" value="1500" min="400" max="10000" step="100" style="width:110px"></div>
-          <div class="logBox" id="logBox">Готово v9.</div>
+          <div class="hint">Якщо <b>Перед-вістріл = 0</b> то C спочатку їде в 0°, потім робить вказану кількість обертів і вертається в 0°.</div>
+          <div class="logBox" id="logBox">Готово v10.</div>
         </div>
       </aside>
     </div>
@@ -368,49 +299,30 @@
 
   const PORT_A = 0x01, PORT_B = 0x02, PORT_C = 0x04, MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
   const OP_SOUND = 0x94, OP_INPUT_DEVICE = 0x99, OP_OUTPUT_STOP = 0xA3, OP_OUTPUT_POWER = 0xA4, OP_OUTPUT_START = 0xA6, OP_OUTPUT_CLR_COUNT = 0xB2;
-  const INPUT_READY_SI = 0x1D;
-  const LS_KEY = 'ev3_turret_v9';
+  const LS_KEY = 'ev3_turret_v10';
 
   const $ = (id) => document.getElementById(id);
   const settingIds = [
-    'sensorMode','sensorPort','roomZoom','scanRows','scanSpeed','tiltPowerB','pollToggle','trackMotion',
-    'autoFireOnTrack','triggerCm','deltaThreshold','freePan360','minA','maxA','minB','maxB',
-    'speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','fireCooldownMs','debugSensor'
+    'sensorMode','sensorPort','roomZoom','scanRows','scanStartAtMin','scanSpeed','tiltPowerB','pollToggle','trackMotion',
+    'autoFireOnTrack','triggerCm','deltaThreshold','minA','maxA','minB','maxB',
+    'speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','cPreFire','cPreFireSpeed','cPreFireEnabled','fireCooldownMs','debugSensor'
   ];
 
-  const BAND_HEX = [
-    '#ff1744','#ff5252','#ff6d00','#ff9100','#ffc400','#ffea00','#d4e157','#76ff03','#00e676','#1de9b6',
-    '#00e5ff','#00b0ff','#2979ff','#3d5afe','#651fff','#aa00ff','#d500f9','#f50057','#8d6e63','#90a4ae','#cfd8dc'
-  ];
-  const BAND_RGB = BAND_HEX.map(h => { const n = parseInt(h.slice(1), 16); return [(n>>16)&255,(n>>8)&255,n&255]; });
+  const BAND_HEX = ['#ff1744','#ff5252','#ff6d00','#ff9100','#ffc400','#ffea00','#d4e157','#76ff03','#00e676','#1de9b6','#00e5ff','#00b0ff','#2979ff','#3d5afe','#651fff','#aa00ff','#d500f9','#f50057','#8d6e63','#90a4ae','#cfd8dc'];
+  const BAND_RGB = BAND_HEX.map(h => { const n = parseInt(h.slice(1),16); return [(n>>16)&255,(n>>8)&255,n&255]; });
 
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-  // ============= COOKIE HELPERS =============
-  function setCookie(name, value, days = 365) {
-    try {
-      const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString();
-      document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
-    } catch (e) { /* cookies blocked */ }
-  }
-  function getCookie(name) {
-    try {
-      const cookies = document.cookie.split('; ');
-      for (const c of cookies) {
-        const eq = c.indexOf('=');
-        if (eq > 0 && c.slice(0, eq) === name) return decodeURIComponent(c.slice(eq + 1));
-      }
-    } catch (e) { /* ignore */ }
-    return null;
-  }
+  function setCookie(name, value, days = 365) { try { const expires = new Date(Date.now() + days*24*60*60*1000).toUTCString(); document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`; } catch(e){} }
+  function getCookie(name) { try { const cs = document.cookie.split('; '); for (const c of cs) { const eq = c.indexOf('='); if (eq > 0 && c.slice(0,eq) === name) return decodeURIComponent(c.slice(eq+1)); } } catch(e){} return null; }
 
   function colorForCm(cm, alpha = 1) {
     if (!Number.isFinite(cm) || cm < 0) return `rgba(15,23,42,${alpha*0.35})`;
     const pos = clamp(cm, 0, 100) / 5;
-    const i0 = Math.floor(pos), i1 = Math.min(BAND_RGB.length - 1, i0 + 1), frac = pos - i0;
-    const r = Math.round(BAND_RGB[i0][0] + (BAND_RGB[i1][0] - BAND_RGB[i0][0]) * frac);
-    const g = Math.round(BAND_RGB[i0][1] + (BAND_RGB[i1][1] - BAND_RGB[i0][1]) * frac);
-    const b = Math.round(BAND_RGB[i0][2] + (BAND_RGB[i1][2] - BAND_RGB[i0][2]) * frac);
+    const i0 = Math.floor(pos), i1 = Math.min(BAND_RGB.length-1, i0+1), frac = pos - i0;
+    const r = Math.round(BAND_RGB[i0][0] + (BAND_RGB[i1][0]-BAND_RGB[i0][0])*frac);
+    const g = Math.round(BAND_RGB[i0][1] + (BAND_RGB[i1][1]-BAND_RGB[i0][1])*frac);
+    const b = Math.round(BAND_RGB[i0][2] + (BAND_RGB[i1][2]-BAND_RGB[i0][2])*frac);
     return `rgba(${r},${g},${b},${alpha})`;
   }
 
@@ -437,10 +349,10 @@
   $('paletteBackdrop').addEventListener('click', e => { if (e.target === $('paletteBackdrop')) $('paletteBackdrop').classList.remove('open'); });
 
   function log(msg) {
-    const box = $('logBox'), t = new Date().toLocaleTimeString('uk-UA', { hour12: false });
+    const box = $('logBox'), t = new Date().toLocaleTimeString('uk-UA', { hour12:false });
     box.textContent = `[${t}] ${msg}\n` + box.textContent.slice(0, 6000);
   }
-  function hex(bytes) { return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' '); }
+  function hex(bytes) { return Array.from(bytes).map(b => b.toString(16).padStart(2,'0')).join(' '); }
 
   const lc1 = (val) => [0x81, clamp(Math.round(val), -100, 100) & 0xFF];
   const lc2 = (val) => { const v = Math.round(val); return [0x82, v & 0xFF, (v >> 8) & 0xFF]; };
@@ -454,11 +366,57 @@
   const pos = { A: 0, B: 0, C: 0 };
   const jogSpeed = { A: 0, B: 0, C: 0 };
   const lastPower = { A: null, B: null, C: null };
-  let targetPan = 0, targetTilt = 0;           // smoothed target (used for control + display)
-  let rawTargetPan = 0, rawTargetTilt = 0;     // mouse raw target (set by pointermove)
+  let targetPan = 0, targetTilt = 0, rawTargetPan = 0, rawTargetTilt = 0;
   let lastTime = performance.now();
   let servoBusy = false;
   let roomPoints = [], demoSeed = 1;
+
+  // Stall detection per motor
+  const stall = {
+    A: { time: 0, dir: 0, active: false },
+    B: { time: 0, dir: 0, active: false }
+  };
+
+  function updateStallVisual(key) {
+    const card = $('mCard'+key), badge = $('stallBadge'+key);
+    if (!card || !badge) return;
+    const s = stall[key];
+    if (s.active) {
+      card.classList.add('stalled');
+      const arrow = key === 'B' ? (s.dir > 0 ? '↑' : '↓') : (s.dir > 0 ? '→' : '←');
+      badge.textContent = `⛔ ${arrow} ЗАСТРЯГ`;
+      badge.classList.add('show');
+    } else {
+      card.classList.remove('stalled');
+      badge.classList.remove('show');
+    }
+  }
+  function checkStall(key, pwr, err, dt) {
+    const s = stall[key];
+    if (Math.abs(pwr) > 20 && Math.abs(err) > 15) {
+      s.time += dt;
+      s.dir = Math.sign(pwr);
+      if (s.time > 2.5 && !s.active) {
+        s.active = true;
+        updateStallVisual(key);
+        log(`⚠ Мотор ${key} застряг (спроба руху ${s.dir > 0 ? '+' : '-'}). Порухай вручну.`);
+      }
+    } else {
+      s.time = Math.max(0, s.time - dt * 0.7);
+      if (s.active && Math.abs(err) < 5) {
+        s.active = false;
+        updateStallVisual(key);
+        log(`✔ Мотор ${key} розстопорено.`);
+      }
+    }
+  }
+  function clearStall(key) {
+    if (stall[key].active) {
+      stall[key].active = false;
+      stall[key].time = 0;
+      updateStallVisual(key);
+    }
+  }
 
   function appendBytes(chunk) {
     const m = new Uint8Array(rxBuffer.length + chunk.length);
@@ -498,7 +456,7 @@
       await writer.write(pkt);
     });
   }
-  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 400) {
+  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 500) {
     if (!writer || !isConnected) return Promise.resolve(null);
     return enqueueBt(async () => {
       const id = (msgCounter = (msgCounter + 1) & 0xFFFF) || 1;
@@ -514,6 +472,11 @@
     });
   }
 
+  // ============================================================
+  // v10 SENSOR FIX: working bytecode from user's file
+  //   [0x99, 0x1D, layer(0), port, type(0), mode(0), values(1), GV(0x60)]
+  //   Response: frame[4] === 0x02 → float at +5 (no status byte in Direct Reply)
+  // ============================================================
   async function readSensorValue() {
     const mode = $('sensorMode').value;
     if (mode === 'demo') {
@@ -522,28 +485,32 @@
     }
     if (!isConnected) return null;
     const sPort = parseInt($('sensorPort').value, 10) || 0;
-    let devType, ev3Mode, unit;
-    if (mode === 'us_cm')       { devType = 0x1D; ev3Mode = 0x00; unit = 'см'; }
-    else if (mode === 'ir_prox'){ devType = 0x21; ev3Mode = 0x00; unit = '%';  }
-    else /* gyro_angle */       { devType = 0x20; ev3Mode = 0x00; unit = '°';  }
 
-    const bytecode = [OP_INPUT_DEVICE, INPUT_READY_SI, sPort, devType, ev3Mode, 0x01, 0x00, 0x00];
-    const frame = await sendWithReply(bytecode, 4, 400);
+    // EXACT working bytecode: layer=0, port, type=0 (auto), mode=0 (default), values=1, GV=0x60
+    const bytecode = [0x99, 0x1D, 0x00, sPort, 0x00, 0x00, 0x01, 0x60];
+
+    const frame = await sendWithReply(bytecode, 4, 500);
     if (!frame) return null;
     if ($('debugSensor').checked) log(`[sensor] TX ${hex(bytecode)} | RX ${hex(frame)}`);
-    if (frame.length < 10) { log(`[sensor] Короткий фрейм: ${hex(frame)}`); return null; }
-    if (frame[4] !== 0x02) { log(`[sensor] Bad reply type 0x${frame[4].toString(16)}`); return null; }
-    if (frame[5] !== 0x00) { log(`[sensor] Bad status 0x${frame[5].toString(16)}`); return null; }
-    const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    let val = dv.getFloat32(6, true);
-    if (mode === 'us_cm' && (val < -1 || val > 260)) {
-      log(`[sensor] Поза межами: ${val}`);
-      if (frame.length >= 11) {
-        const alt = dv.getFloat32(7, true);
-        if (alt >= -1 && alt <= 260) { log(`[sensor] → використовую +7: ${alt.toFixed(1)}`); val = alt; }
-      }
+
+    if (frame.length < 9) {
+      log(`[sensor] Короткий фрейм (${frame.length}B): ${hex(frame)}`);
+      return null;
     }
-    if (!Number.isFinite(val)) { log(`[sensor] NaN`); return null; }
+    if (frame[4] !== 0x02) {
+      log(`[sensor] Невірний reply type 0x${frame[4].toString(16)}: ${hex(frame)}`);
+      return null;
+    }
+
+    // Direct Reply: float immediately at +5 (NO status byte)
+    const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+    const val = dv.getFloat32(5, true);
+    if (!Number.isFinite(val)) {
+      log(`[sensor] NaN (raw ${hex(frame)})`);
+      return null;
+    }
+
+    const unit = mode === 'gyro_angle' ? '°' : mode === 'ir_prox' ? '%' : 'см';
     handleSensorReading(val, unit);
     return val;
   }
@@ -596,17 +563,54 @@
   }
   async function testSound() { if (isConnected) await sendNoReply([OP_SOUND, 0x01, ...lc1(60), ...lc2(740), ...lc2(200)]); }
 
+  // ============================================================
+  // v10 FIRE: pre-fire position + N turns (ends back at pre-fire)
+  // ============================================================
   async function fireShot() {
     if (!isConnected || isFiring) return;
     isFiring = true; $('fireBtn').disabled = true; $('stage').classList.add('firing');
     try {
-      const deg = clamp(Math.abs((Number($('cTurns').value)||1)*360), 1, 2160);
+      const preFireEnabled = $('cPreFireEnabled').checked;
+      const preFire = Number($('cPreFire').value) || 0;
+      const preFireSpeed = clamp(Number($('cPreFireSpeed').value)||80, 30, 100);
+      const turns = clamp(Math.abs(Number($('cTurns').value)||1), 0.1, 10);
       const pwr = clamp(Number($('cSpeed').value)||100, 20, 100);
-      const ms = Math.max(180, Math.round((deg/(pwr*3.5))*1000));
+      const deg = turns * 360;
+
+      // Step 1: move to pre-fire
+      if (preFireEnabled) {
+        // delta to preFire (shortest path in ±180)
+        const deltaRaw = preFire - pos.C;
+        const norm = ((deltaRaw + 180) % 360 + 360) % 360 - 180;
+        if (Math.abs(norm) > 3) {
+          const dir = Math.sign(norm);
+          const ms = Math.max(120, Math.round(Math.abs(norm) / (preFireSpeed * 3.5) * 1000));
+          log(`C пре-вістріл: → ${preFire}° (${dir > 0 ? '+' : '-'}${Math.round(Math.abs(norm))}° / ${ms}мс)`);
+          await setMotorPower('C', PORT_C, dir * preFireSpeed, true);
+          await new Promise(r => setTimeout(r, ms));
+          await setMotorPower('C', PORT_C, 0, true);
+          await new Promise(r => setTimeout(r, 180));
+          // Note: without real feedback can't detect stall; user can manually jog
+          // pos.C will be reset to preFire below (assume reached)
+          pos.C = preFire;
+        }
+      }
+
+      // Step 2: do N turns
+      const ms = Math.max(180, Math.round(deg / (pwr * 3.5) * 1000));
+      log(`C залп: ${deg}° (${turns.toFixed(2)} об) @ ${pwr}% / ${ms}мс`);
       await setMotorPower('C', PORT_C, pwr, true);
       await new Promise(r => setTimeout(r, ms));
       await setMotorPower('C', PORT_C, 0, true);
-      pos.C += deg; updateUI();
+      await new Promise(r => setTimeout(r, 120));
+
+      // Step 3: 360° integer turns = same physical position
+      // So reset pos.C to preFire (or 0 if preFire not enabled)
+      if (preFireEnabled) pos.C = preFire;
+      else pos.C = (pos.C + deg) % 360;  // keep for display
+
+      updateUI();
+      log(`C залп готово.`);
     } finally { isFiring = false; $('stage').classList.remove('firing'); if (isConnected) $('fireBtn').disabled = false; }
   }
 
@@ -650,6 +654,11 @@
     ctx.strokeStyle = '#38e2ff'; ctx.lineWidth = 2.4; ctx.stroke();
   }
 
+  // ============================================================
+  // v10 SCAN: user's formula step = range / rows
+  //   Start at minB (or maxB), then step ± step each pass
+  //   Position count = rows+1 (inclusive from min to max)
+  // ============================================================
   async function scanXY() {
     if (isScanning || isFiring) return;
     const mode = $('sensorMode').value;
@@ -659,27 +668,57 @@
 
     const minA = Number($('minA').value), maxA = Number($('maxA').value);
     const minB = Number($('minB').value), maxB = Number($('maxB').value);
-    const rows = Number($('scanRows').value)||5;
+    const rows = Number($('scanRows').value) || 5;
+    const startAtMin = $('scanStartAtMin').checked;
     const scanSpd = clamp(Number($('scanSpeed').value)||45, 25, 85);
     const tiltPwr = clamp(Number($('tiltPowerB').value)||75, 45, 100);
+
+    // User's formula: step = range / rows
+    const rangeB = maxB - minB;
+    const stepB = rangeB / rows;             // e.g., 100/8 = 12.5
+    const totalPositions = rows + 1;         // e.g., 9 positions from min to max inclusive
+
     const sweepMs = Math.round(clamp(2200*(45/scanSpd), 1000, 4500));
-    const tiltStepMs = Math.round(clamp(560*(75/tiltPwr), 320, 950));
+    // Duration to move B by one step (at tiltPwr, Large Motor ~ 3.5°/s per %)
+    const tiltStepMs = Math.max(150, Math.round(stepB / (tiltPwr * 3.5) * 1000));
+
+    log(`Скан: ${totalPositions} позицій B, крок ${stepB.toFixed(1)}°, старт ${startAtMin ? 'знизу' : 'зверху'}`);
 
     try {
       $('stageLabel').textContent = 'SCANNING...';
       let liveCount = 0;
-      for (let r = 0; r < rows; r++) {
+
+      // Move B to start position first
+      if (isConnected) {
+        // Assume we start at current pos, move to start position with long enough pulse
+        // If startAtMin: go down (negative) for a while, then assume at minB
+        // If !startAtMin: go up (positive) for a while, then assume at maxB
+        const startPwr = startAtMin ? -tiltPwr : tiltPwr;
+        await setMotorPower('B', PORT_B, startPwr, true);
+        // Move enough to reach the limit: 2x rangeB / speed
+        const startMs = Math.max(500, Math.round(rangeB / (tiltPwr * 3.5) * 1000 * 1.5));
+        await new Promise(res => setTimeout(res, startMs));
+        await setMotorPower('B', PORT_B, 0, true);
+        await new Promise(res => setTimeout(res, 150));
+        pos.B = startAtMin ? minB : maxB;
+        updateUI();
+      }
+
+      for (let r = 0; r < totalPositions; r++) {
         if (!isScanning) return;
         const ltr = r % 2 === 0;
-        const ny = rows === 1 ? 0.5 : r / (rows - 1);
-        const goalB = maxB - ny * (maxB - minB);
+        const goalB = startAtMin ? (minB + r * stepB) : (maxB - r * stepB);
+        const ny = startAtMin ? (r / rows) : (1 - r / rows);
 
+        // Move B by one step (after first pass)
         if (r > 0 && isConnected) {
-          await setMotorPower('B', PORT_B, -tiltPwr, true);
+          const dir = startAtMin ? 1 : -1;
+          await setMotorPower('B', PORT_B, dir * tiltPwr, true);
           await new Promise(res => setTimeout(res, tiltStepMs));
           await setMotorPower('B', PORT_B, 0, true);
           await new Promise(res => setTimeout(res, 140));
         }
+        pos.B = goalB;
 
         if (isConnected) await setMotorPower('A', PORT_A, ltr ? scanSpd : -scanSpd, true);
         const t0 = performance.now();
@@ -687,7 +726,7 @@
           if (!isScanning) return;
           const p = clamp((performance.now() - t0)/sweepMs, 0, 1);
           const nx = ltr ? p : 1 - p;
-          pos.A = minA + nx*(maxA - minA); pos.B = goalB;
+          pos.A = minA + nx*(maxA - minA);
           const rect = $('stage').getBoundingClientRect();
           $('reticle').style.left = `${(nx*rect.width).toFixed(1)}px`;
           $('reticle').style.top = `${(ny*rect.height).toFixed(1)}px`;
@@ -704,17 +743,26 @@
           }
           if (dist !== null) {
             paintSmoothBlob(nx, ny, dist);
-            if (r === Math.floor(rows/2)) { roomPoints.push({ angle: pos.A, dist }); drawRoomTopDown(); }
+            if (r === Math.floor(totalPositions/2)) { roomPoints.push({ angle: pos.A, dist }); drawRoomTopDown(); }
           }
           updateUI();
         }
         if (isConnected) await setMotorPower('A', PORT_A, 0, true);
       }
+
+      // Return B to center after scan
       if (isConnected && rows > 1) {
-        await setMotorPower('B', PORT_B, tiltPwr, true);
-        await new Promise(res => setTimeout(res, Math.min(2400, tiltStepMs*(rows-1))));
+        const centerB = (minB + maxB) / 2;
+        const currentB = startAtMin ? (minB + rows * stepB) : (maxB - rows * stepB);
+        const backDist = Math.abs(centerB - currentB);
+        const backDir = centerB > currentB ? 1 : -1;
+        const backMs = Math.max(200, Math.round(backDist / (tiltPwr * 3.5) * 1000));
+        await setMotorPower('B', PORT_B, backDir * tiltPwr, true);
+        await new Promise(res => setTimeout(res, backMs));
         await setMotorPower('B', PORT_B, 0, true);
+        pos.B = centerB;
       }
+
       $('stageLabel').textContent = 'SCAN COMPLETE';
       log(`Скан готовий. Замірів: ${liveCount}.`);
     } finally {
@@ -723,19 +771,44 @@
     }
   }
 
-  // Калибровка ТОЛЬКО мотора B (висота / Y). Мотор A не чіпаємо.
+  // ============================================================
+  // v10 CALIBRATION: B test + move to center (minB+maxB)/2
+  // ============================================================
   async function runCalibration() {
     if (!isConnected || isCalibrating) return;
     isCalibrating = true; mouseEnabled = false; mouseHasMoved = false; setButtons();
     try {
       const tiltPwr = clamp(Number($('tiltPowerB').value)||75, 45, 100);
+      const minB = Number($('minB').value), maxB = Number($('maxB').value);
+      const centerB = (minB + maxB) / 2;
+
+      log(`Калібр B: тест вгору/вниз (${minB}..${maxB}, центр ${centerB})`);
       await setMotorPower('B', PORT_B, tiltPwr, true);
       await new Promise(r => setTimeout(r, 700));
       await setMotorPower('B', PORT_B, -tiltPwr, true);
-      await new Promise(r => setTimeout(r, 900));
+      await new Promise(r => setTimeout(r, 1500));
       await setMotorPower('B', PORT_B, 0, true);
-      await new Promise(r => setTimeout(r, 200));
-      log('Калібр B (висота) завершено. Мотор A не чіпали.');
+      await new Promise(r => setTimeout(r, 250));
+
+      // Assume B is now at minB (after long down move)
+      pos.B = minB;
+
+      // Move to center
+      const dist = centerB - minB;
+      if (Math.abs(dist) > 2) {
+        const pwr = 60;
+        // Use conservative factor 1.5: at 60%, ~90°/s
+        const durationMs = Math.max(200, Math.round(Math.abs(dist) / (pwr * 1.5) * 1000));
+        log(`Калібр B: рух до центру ${centerB}° (${dist > 0 ? '+' : ''}${Math.round(dist)}° / ${durationMs}мс)`);
+        await setMotorPower('B', PORT_B, Math.sign(dist) * pwr, true);
+        await new Promise(r => setTimeout(r, durationMs));
+        await setMotorPower('B', PORT_B, 0, true);
+        await new Promise(r => setTimeout(r, 150));
+      }
+
+      pos.B = centerB; targetTilt = centerB; rawTargetTilt = centerB;
+      updateUI();
+      log(`Калібр B готово. B = ${centerB}° (центр ${minB}..${maxB}).`);
     } finally { await stopAll(1); isCalibrating = false; setButtons(); }
   }
 
@@ -745,6 +818,8 @@
       const val = isConnected ? Number(slider.value) : 0;
       jogSpeed[key] = val; label.textContent = `${val}%`;
       if (!isConnected) return;
+      // Manual jog releases any stall on this motor
+      if (key === 'A' || key === 'B') clearStall(key);
       mouseEnabled = false; mouseHasMoved = false; setButtons();
       await setMotorPower(key, mask, val, true);
     };
@@ -756,13 +831,7 @@
   }
   bindJog('A', PORT_A); bindJog('B', PORT_B); bindJog('C', PORT_C);
 
-  // ============================================================
-  // v9: FIXED SERVO LOOP
-  // - servoBusy lock: prevents concurrent execution (was doubling pos.A update rate)
-  // - NO kick: prevents oscillation around target (was making motor bang ±30° every 140ms)
-  // - target smoothing: 0.3 low-pass filter to make motion look smooth on hover jump
-  // - pos tracking factor: 5.0 (was 2.8) — closer to real Large Motor speed
-  // ============================================================
+  // v10: slower factor 3.0 (from 5.0) — less overshoot for small range motors
   async function servoLoop() {
     if (servoBusy) return;
     servoBusy = true;
@@ -779,7 +848,6 @@
       if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.2 * dt;
 
       if (mouseEnabled && mouseHasMoved && isConnected && writer && !isCalibrating && !isScanning) {
-        // Smooth target toward raw target (low-pass, prevents jump spin)
         targetPan  = targetPan  + (rawTargetPan  - targetPan)  * 0.3;
         targetTilt = targetTilt + (rawTargetTilt - targetTilt) * 0.3;
 
@@ -787,16 +855,18 @@
         const errB = targetTilt - pos.B;
         const maxSpd = Number($('speed').value) || 75;
 
-        // Pure proportional — NO kick. Kills oscillation.
         const pwrA = Math.abs(errA) > 4 ? clamp(Math.round(errA * 1.2), -maxSpd, maxSpd) : 0;
         const pwrB = Math.abs(errB) > 4 ? clamp(Math.round(errB * 1.2), -maxSpd, maxSpd) : 0;
 
         await setMotorPower('A', PORT_A, pwrA);
         await setMotorPower('B', PORT_B, pwrB);
 
-        // Position tracking (factor 5.0 ≈ Large Motor speed at 100%)
-        if (pwrA !== 0) pos.A = clamp(pos.A + pwrA * 5.0 * dt, minA, maxA);
-        if (pwrB !== 0) pos.B = clamp(pos.B + pwrB * 5.0 * dt, minB, maxB);
+        checkStall('A', pwrA, errA, dt);
+        checkStall('B', pwrB, errB, dt);
+
+        // Factor 3.0 (was 5.0) — more conservative, less overshoot
+        if (pwrA !== 0) pos.A = clamp(pos.A + pwrA * 3.0 * dt, minA, maxA);
+        if (pwrB !== 0) pos.B = clamp(pos.B + pwrB * 3.0 * dt, minB, maxB);
       }
       updateUI();
     } finally {
@@ -827,6 +897,7 @@
   }
   async function emergencyStop(msg = 'Зупинено') {
     mouseEnabled = mouseHasMoved = isCalibrating = isScanning = false;
+    clearStall('A'); clearStall('B');
     try { await stopAll(1); } catch {}
     setStatus(msg, isConnected); setButtons(); log(msg);
   }
@@ -845,7 +916,7 @@
       pollTimer = setInterval(() => { if ($('pollToggle').checked && !isScanning && (isConnected || $('sensorMode').value === 'demo')) void readSensorValue(); }, 240);
       if (servoTimer) clearInterval(servoTimer);
       servoTimer = setInterval(() => void servoLoop(), 140);
-      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v9).');
+      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v10).');
     } catch (e) { isConnected = false; setStatus('Помилка'); setButtons(); log(e.message); }
   }
 
@@ -858,13 +929,9 @@
     smoothedSensorVal = null; setStatus('Не підключено'); setButtons();
   }
 
-  // ============= SETTINGS PERSISTENCE (localStorage + cookie) =============
   function saveSettings() {
     const d = {};
-    settingIds.forEach(id => {
-      const el = $(id);
-      if (el) d[id] = el.type === 'checkbox' ? el.checked : el.value;
-    });
+    settingIds.forEach(id => { const el = $(id); if (el) d[id] = el.type === 'checkbox' ? el.checked : el.value; });
     const json = JSON.stringify(d);
     try { localStorage.setItem(LS_KEY, json); } catch {}
     try { setCookie(LS_KEY, json, 365); } catch {}
@@ -872,26 +939,16 @@
     $('scanSpeedLabel').textContent = `${$('scanSpeed').value}%`;
     $('tiltPowerBLabel').textContent = `${$('tiltPowerB').value}%`;
   }
-
   function loadSettings() {
     let raw = null, source = 'defaults';
-    try {
-      const ls = localStorage.getItem(LS_KEY);
-      if (ls) { raw = ls; source = 'localStorage'; }
-    } catch {}
-    if (!raw) {
-      try {
-        const ck = getCookie(LS_KEY);
-        if (ck) { raw = ck; source = 'cookie'; }
-      } catch {}
-    }
+    try { const ls = localStorage.getItem(LS_KEY); if (ls) { raw = ls; source = 'localStorage'; } } catch {}
+    if (!raw) { try { const ck = getCookie(LS_KEY); if (ck) { raw = ck; source = 'cookie'; } } catch {} }
     if (raw) {
       try {
         const d = JSON.parse(raw);
         settingIds.forEach(id => {
           if (d[id] !== undefined) {
-            const el = $(id);
-            if (!el) return;
+            const el = $(id); if (!el) return;
             if (el.type === 'checkbox') el.checked = Boolean(d[id]);
             else el.value = d[id];
           }
@@ -901,7 +958,6 @@
     log(`Налаштування завантажено з: ${source}`);
     saveSettings();
   }
-
   function resetSettings() {
     if (!confirm('Скинути ВСІ налаштування та перезавантажити сторінку?')) return;
     try { localStorage.removeItem(LS_KEY); } catch {}
@@ -910,8 +966,7 @@
   }
 
   settingIds.forEach(id => {
-    const el = $(id);
-    if (!el) return;
+    const el = $(id); if (!el) return;
     el.addEventListener('change', () => { saveSettings(); if (id === 'roomZoom') drawRoomTopDown(); if (id === 'sensorMode') setButtons(); });
     el.addEventListener('input', saveSettings);
   });
@@ -926,9 +981,8 @@
   $('fireBtn').addEventListener('click', () => void fireShot());
   $('resetSettingsBtn').addEventListener('click', resetSettings);
   $('zeroAllBtn').addEventListener('click', async () => {
-    pos.A = pos.B = pos.C = 0;
-    targetPan = targetTilt = 0;
-    rawTargetPan = rawTargetTilt = 0;
+    pos.A = pos.B = pos.C = 0; targetPan = targetTilt = 0; rawTargetPan = rawTargetTilt = 0;
+    clearStall('A'); clearStall('B');
     if (isConnected) await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
     updateUI();
   });
@@ -941,6 +995,7 @@
       lastPower.A = lastPower.B = null;
       targetPan = rawTargetPan = pos.A;
       targetTilt = rawTargetTilt = pos.B;
+      clearStall('A'); clearStall('B');
       setStatus('Мишка активна', true);
     } else {
       await emergencyStop('Мишку вимкнено');
@@ -969,7 +1024,7 @@
   window.addEventListener('keydown', (e) => { if (e.code === 'Escape') void emergencyStop('STOP — ESC'); else if (e.code === 'Space' && isConnected && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); void fireShot(); } });
 
   buildLegend(); loadSettings(); clearHeatCanvas(); setButtons();
-  log('v9 готова. Налаштування зберігаються у localStorage + cookie.');
+  log('v10 готова. Датчик пофикшен. Налаштування у localStorage + cookie.');
 })();
 </script>
 </body>
