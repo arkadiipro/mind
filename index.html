@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#070a10">
-  <title>EV3 Turret Control — v7 (Fixed B-only calib + A=±180 + Sensor parse)</title>
+  <title>EV3 Turret Control — v8 (Fixed READY_SI bytecode + Sensor + A/B/C)</title>
   <style>
     :root {
       color-scheme: dark;
@@ -144,7 +144,7 @@
       margin-top: 12px; padding: 9px 10px; border-radius: 9px;
       background: #070b12; border: 1px solid #1e2b3c; color: #99b2cc;
       font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      max-height: 170px; overflow: auto; white-space: pre-wrap;
+      max-height: 200px; overflow: auto; white-space: pre-wrap;
     }
     .modalBackdrop {
       position: fixed; inset: 0; background: #000a; backdrop-filter: blur(4px);
@@ -174,8 +174,8 @@
       <div class="brand">
         <div class="logo">EV3</div>
         <div>
-          TURRET BT CONTROL v7
-          <small>ФІКС ДАТЧИКА (offset +6) • КАЛІБР B=ВИСОТА • A=±180°</small>
+          TURRET BT CONTROL v8
+          <small>ФІКС READY_SI БАЙТКОДУ • ДАТЧИК +6 OFFSET • КАЛІБР ТІЛЬКИ B • A=±180°</small>
         </div>
       </div>
       <div class="headerRight">
@@ -231,7 +231,7 @@
             <canvas id="heatCanvas" width="960" height="600"></canvas>
             <div class="stageGrid"></div>
             <div class="horizon"></div><div class="vline"></div>
-            <div class="stageLabel" id="stageLabel">READY • v7</div>
+            <div class="stageLabel" id="stageLabel">READY • v8</div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Край мишки = межі A/B • під час сканування мишка не втручається</div>
           </div>
@@ -298,6 +298,7 @@
           <div class="controlRow"><label for="pollToggle">Авто-опитування датчика</label><input id="pollToggle" type="checkbox" checked></div>
           <div class="controlRow"><label for="trackMotion">Стеження за зміною</label><input id="trackMotion" type="checkbox"></div>
           <div class="controlRow"><label for="autoFireOnTrack">Авто-залп C при цілі</label><input id="autoFireOnTrack" type="checkbox"></div>
+          <div class="controlRow"><label for="debugSensor">Debug: логувати сирі фрейми</label><input id="debugSensor" type="checkbox"></div>
 
           <div class="grid2" style="margin-top:10px">
             <div class="field"><label for="triggerCm">Поріг цілі</label><input id="triggerCm" type="number" value="45" min="3" max="250"></div>
@@ -337,7 +338,7 @@
             <div class="field"><label for="cSpeed">Потужність C (%)</label><input id="cSpeed" type="number" value="100" min="20" max="100" step="5"></div>
           </div>
           <div class="controlRow"><label for="fireCooldownMs">Пауза авто-залпу (мс)</label><input id="fireCooldownMs" type="number" value="1500" min="400" max="10000" step="100" style="width:110px"></div>
-          <div class="logBox" id="logBox">Готово v7.</div>
+          <div class="logBox" id="logBox">Готово v8.</div>
         </div>
       </aside>
     </div>
@@ -371,7 +372,7 @@
   const settingIds = [
     'sensorMode','sensorPort','roomZoom','scanRows','scanSpeed','tiltPowerB','pollToggle','trackMotion',
     'autoFireOnTrack','triggerCm','deltaThreshold','freePan360','minA','maxA','minB','maxB',
-    'kickA','speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','fireCooldownMs'
+    'kickA','speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','fireCooldownMs','debugSensor'
   ];
 
   const BAND_HEX = [
@@ -414,8 +415,9 @@
 
   function log(msg) {
     const box = $('logBox'), t = new Date().toLocaleTimeString('uk-UA', { hour12: false });
-    box.textContent = `[${t}] ${msg}\n` + box.textContent.slice(0, 4000);
+    box.textContent = `[${t}] ${msg}\n` + box.textContent.slice(0, 6000);
   }
+  function hex(bytes) { return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' '); }
 
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const lc1 = (val) => [0x81, clamp(Math.round(val), -100, 100) & 0xFF];
@@ -471,7 +473,7 @@
       await writer.write(pkt);
     });
   }
-  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 360) {
+  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 400) {
     if (!writer || !isConnected) return Promise.resolve(null);
     return enqueueBt(async () => {
       const id = (msgCounter = (msgCounter + 1) & 0xFFFF) || 1;
@@ -488,8 +490,12 @@
   }
 
   // ============================================================
-  // FIXED: правильный offset float в EV3 Direct Reply = +6
-  // Структура ответа: [0-1]len [2-3]counter [4]type [5]status [6-9]float [10]datatype
+  // v8 FIXED: правильный байткод READY_SI
+  //   [0x99, 0x1D, port, type, mode, values(=1), index_L(=0), index_H(=0)]
+  //   Оригинал был: [0x99, 0x1D, 0x00, port, type, 0x00, 0x01, 0x60]
+  //   → порт=IN1 всегда, type=port, mode=type, values=0, index=0x6001
+  //   → EV3 читал несуществующий датчик в несуществующем режиме
+  //   → возвращал мусор / float ≈ 1e38 = «километры»
   // ============================================================
   async function readSensorValue() {
     const mode = $('sensorMode').value;
@@ -499,14 +505,58 @@
     }
     if (!isConnected) return null;
     const sPort = parseInt($('sensorPort').value, 10) || 0;
-    const devType = mode === 'us_cm' ? 0x1D : mode === 'ir_prox' ? 0x21 : 0x20;
-    const frame = await sendWithReply([OP_INPUT_DEVICE, INPUT_READY_SI, 0x00, sPort, devType, 0x00, 0x01, 0x60], 4, 360);
-    if (!frame || frame.length < 10) return null;
-    if (frame[4] !== 0x02) return null;   // reply type = Direct Reply
-    if (frame[5] !== 0x00) return null;   // command status = OK
-    const val = new DataView(frame.buffer, frame.byteOffset + 6, 4).getFloat32(0, true);
-    if (!Number.isFinite(val)) return null;
-    const unit = mode === 'gyro_angle' ? '°' : mode === 'ir_prox' ? '%' : 'см';
+
+    // Map sensor type → (device type, EV3 mode, unit)
+    let devType, ev3Mode, unit;
+    if (mode === 'us_cm')       { devType = 0x1D; ev3Mode = 0x00; unit = 'см'; }
+    else if (mode === 'ir_prox'){ devType = 0x21; ev3Mode = 0x00; unit = '%';  }
+    else /* gyro_angle */       { devType = 0x20; ev3Mode = 0x00; unit = '°';  }
+
+    // *** FIX: правильный байткод ***
+    const bytecode = [OP_INPUT_DEVICE, INPUT_READY_SI, sPort, devType, ev3Mode, 0x01, 0x00, 0x00];
+
+    const frame = await sendWithReply(bytecode, 4, 400);
+    if (!frame) return null;
+
+    if ($('debugSensor').checked) {
+      log(`[sensor] TX ${hex(bytecode)} | RX ${hex(frame)}`);
+    }
+
+    if (frame.length < 10) {
+      log(`[sensor] Короткий фрейм (${frame.length}B): ${hex(frame)}`);
+      return null;
+    }
+    if (frame[4] !== 0x02) {
+      log(`[sensor] Невірний reply type 0x${frame[4].toString(16)}: ${hex(frame)}`);
+      return null;
+    }
+    if (frame[5] !== 0x00) {
+      log(`[sensor] Помилка статусу 0x${frame[5].toString(16)}: ${hex(frame)}`);
+      return null;
+    }
+
+    // Standard offset: float at +6
+    const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+    let val = dv.getFloat32(6, true);
+
+    // Sanity check для US: допустимо 0..255 (и 255 = "не виявлено")
+    if (mode === 'us_cm' && (val < -1 || val > 260)) {
+      log(`[sensor] Значення поза межами: ${val} (raw ${hex(frame)})`);
+      // Спробуємо +7 (деякі прошивки кладуть data_type перед float)
+      if (frame.length >= 11) {
+        const alt = dv.getFloat32(7, true);
+        if (alt >= -1 && alt <= 260) {
+          log(`[sensor] +6=${val.toFixed(1)}, +7=${alt.toFixed(1)} → використовую +7`);
+          val = alt;
+        }
+      }
+    }
+
+    if (!Number.isFinite(val)) {
+      log(`[sensor] NaN (raw ${hex(frame)})`);
+      return null;
+    }
+
     handleSensorReading(val, unit);
     return val;
   }
@@ -686,16 +736,12 @@
     }
   }
 
-  // ============================================================
-  // FIXED: калибровка ТОЛЬКО мотора B (высота / Y)
-  // Мотор A (X) не трогаем — у него полный ход -180..+180
-  // ============================================================
+  // v8: калибровка ТОЛЬКО мотора B (висота / Y). Мотор A не чіпаємо.
   async function runCalibration() {
     if (!isConnected || isCalibrating) return;
     isCalibrating = true; mouseEnabled = false; mouseHasMoved = false; setButtons();
     try {
       const tiltPwr = clamp(Number($('tiltPowerB').value)||75, 45, 100);
-      // B — вверх, потом вниз, чтобы убедиться что механика ходит
       await setMotorPower('B', PORT_B, tiltPwr, true);
       await new Promise(r => setTimeout(r, 700));
       await setMotorPower('B', PORT_B, -tiltPwr, true);
@@ -798,7 +844,7 @@
       pollTimer = setInterval(() => { if ($('pollToggle').checked && !isScanning && (isConnected || $('sensorMode').value === 'demo')) void readSensorValue(); }, 240);
       if (servoTimer) clearInterval(servoTimer);
       servoTimer = setInterval(() => void servoLoop(), 140);
-      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v7).');
+      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v8).');
     } catch (e) { isConnected = false; setStatus('Помилка'); setButtons(); log(e.message); }
   }
 
@@ -811,8 +857,7 @@
     smoothedSensorVal = null; setStatus('Не підключено'); setButtons();
   }
 
-  // v7: новый ключ localStorage, чтобы старые -90/+90 не подтянулись
-  const LS_KEY = 'ev3_turret_v7';
+  const LS_KEY = 'ev3_turret_v8';
   function saveSettings() {
     const d = {}; settingIds.forEach(id => { const el = $(id); d[id] = el.type === 'checkbox' ? el.checked : el.value; });
     try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch {}
