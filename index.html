@@ -1,15 +1,116 @@
 <!doctype html>
+<!--
+  ============================================================================
+  EV3 TURRET CONTROL — v10.1 (Documented + Fixed)
+  ============================================================================
+  Один самодостаточный HTML-файл. Открывать в Chrome / Edge (Web Serial API).
+
+  Что это:
+    Веб-пульт управления турелью на LEGO Mindstorms EV3.
+    EV3 подключён по Bluetooth (виртуальный COM-порт, baud 115200).
+    Web Serial API шлёт Direct-команды EV3 (bytecode) прямо в моторы/датчик.
+
+  Мотори:
+    A — горизонталь (X, PAN).   Large Motor, порт OUTA.
+    B — вертикаль (Y, TILT).    Large Motor, порт OUTB.
+    C — залп (подача).          Medium Motor, порт OUTC.
+
+  Датчик (по умолчанию на IN4):
+    - Ultrasonic (см)
+    - Infrared (%)   — [FIX v10.1] логика триггера исправлена
+    - Gyro (°)
+    - demo — без железа, эмуляция
+
+  Режимы работы:
+    1. Мышь: включи "Мишка: ВИМК" → "ВКЛ". Двигаешь мышь по полю — турель следует.
+       ЛКМ = залп C.
+    2. Скан: "Плавне сканування" — змейкой обходит (A × B), читает датчик,
+       рисует тепловую карту (каждый 5 см свой цвет).
+    3. Калибровка B: едет в упор, потом в центр (minB+maxB)/2.
+
+  Что нового в v10.1 (по итогам ревью v10):
+    [FIX-1] Скан: ось Y развёрнута — карта была "вверх ногами"
+            относительно мыши. Теперь согласовано.
+    [FIX-2] IR proximity: триггер цели был инвертирован
+            (больше % = ближе, а не дальше).
+    [FIX-3] Pre-fire C: тайминг давал ~4× перелёт + жёсткий пол
+            Math.max(120,...) убивал малые дельты. Введена
+            калибруемая константа + мёртвая зона < 8°.
+    [FIX-4] connectEV3: при частичном сбое (после open, но до
+            успешного handshake) порт оставался занят. Добавлена
+            очистка в catch.
+    [DOC]   Комментарии по всем блокам, константам и протоколу EV3.
+
+  Настройки (все поля формы) сохраняются в localStorage + cookie.
+  Кнопка "↺ Налашт." — полный сброс.
+
+  Протокол EV3 (краткая шпаргалка, см. также комменты в коде):
+    Пакет:  [LEN_LO][LEN_HI][ID_LO][ID_HI][CMD_TYPE][GLOBAL][LOCAL][BYTECODE...]
+      LEN = len(всё после LEN, включая ID).
+      CMD_TYPE = 0x80 — no reply, 0x00 — reply.
+      GLOBAL  = размер глобальной памяти ответа (для reply-команд).
+    Ответ:  [LEN_LO][LEN_HI][ID_LO][ID_HI][REPLY_TYPE][DATA...]
+      REPLY_TYPE = 0x02 — Direct Reply (данные сразу с +5).
+      Для READSI (0x99 0x1D) с GV=0x60 в data лежит float32 LE.
+
+  Датчик: bytecode READSI
+    [0x99, 0x1D, 0x00, port, 0x00, 0x00, 0x01, 0x60]
+      layer=0, port (0..3), type=0 (auto), mode=0 (default),
+      values=1, global_var=0x60.
+    Ответ: float32 LE начиная с offset 5.
+
+  Команды моторов (все с CMD_TYPE=0x80, без ответа):
+    OP_OUTPUT_STOP    = [0xA3, 0x00, mask, brake]
+    OP_OUTPUT_POWER   = [0xA4, 0x00, mask, LC1(pwr)]
+    OP_OUTPUT_START   = [0xA6, 0x00, mask]
+    OP_OUTPUT_CLR_CNT = [0xB2, 0x00, mask]
+    OP_SOUND (tone)   = [0x94, 0x01, LC1(vol), LC2(freq), LC2(dur)]
+    LC1(v) = [0x81, v & 0xFF]             (int8, -100..100)
+    LC2(v) = [0x82, v & 0xFF, (v>>8)&0xFF] (int16 LE)
+    mask  — битовая маска портов: A=0x01, B=0x02, C=0x04.
+
+  ВАЖНО про физику:
+    Константа DEG_PER_SEC_PER_POWER — КАЛИБРУЕМАЯ. Она задаёт,
+    сколько градусов проедет мотор за секунду при 1% мощности.
+    Ориентиры для EV3 (под нагрузкой турели):
+      Large Motor  (A, B): ~8-12 °/с на 1%
+      Medium Motor (C):    ~12-16 °/с на 1%
+    Если наблюдаешь перелёт — УВЕЛИЧЬ константу.
+    Если недолёт       — УМЕНЬШИ.
+    Эта же константа используется в servoLoop для симуляции
+    позиции: чем ближе она к реальности, тем меньше overshoot.
+  ============================================================================
+-->
 <html lang="uk">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#070a10">
-  <title>EV3 Turret Control — v10 (Fixed Sensor + Scan + C Pre-fire + Stall)</title>
+  <title>EV3 Turret Control — v10.1 (Documented + Fixed)</title>
   <style>
-    :root { color-scheme:dark; --bg:#070a10; --panel:#0e141e; --panel2:#121a26; --line:#223042; --muted:#8ea1b5; --text:#eef5fc; --cyan:#38e2ff; --green:#00e676; --red:#ff5277; }
+    /* ========================================================================
+       СТИЛИ. Тёмная тема. Все цвета — через CSS-переменные в :root.
+       ======================================================================== */
+    :root {
+      color-scheme:dark;
+      --bg:#070a10; --panel:#0e141e; --panel2:#121a26; --line:#223042;
+      --muted:#8ea1b5; --text:#eef5fc;
+      --cyan:#38e2ff; --green:#00e676; --red:#ff5277;
+    }
     * { box-sizing:border-box; }
-    body { margin:0; background:radial-gradient(900px 480px at 15% -120px,#0d3a54 0%,transparent 65%),radial-gradient(700px 420px at 90% -100px,#241645 0%,transparent 60%),var(--bg); color:var(--text); font:14px/1.45 Inter,ui-sans-serif,system-ui,sans-serif; min-height:100vh; }
+    body {
+      margin:0;
+      background:
+        radial-gradient(900px 480px at 15% -120px,#0d3a54 0%,transparent 65%),
+        radial-gradient(700px 420px at 90% -100px,#241645 0%,transparent 60%),
+        var(--bg);
+      color:var(--text);
+      font:14px/1.45 Inter,ui-sans-serif,system-ui,sans-serif;
+      min-height:100vh;
+    }
     .app { max-width:1380px; margin:0 auto; padding:16px; display:grid; gap:14px; }
+
+    /* --- Header --- */
     header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:linear-gradient(180deg,#101824,#0c121a); border:1px solid var(--line); border-radius:14px; padding:12px 16px; }
     .brand { display:flex; align-items:center; gap:12px; font-weight:800; letter-spacing:.07em; }
     .logo { width:40px; height:40px; border-radius:11px; border:1px solid #38e2ff66; background:#0a2233; color:var(--cyan); display:grid; place-items:center; font-size:13px; }
@@ -18,6 +119,8 @@
     .status { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; font-weight:600; }
     .dot { width:9px; height:9px; border-radius:50%; background:#5b6b7f; transition:.2s; }
     .dot.on { background:var(--green); box-shadow:0 0 0 4px #00e67630,0 0 10px #00e676; }
+
+    /* --- Toolbar --- */
     .toolbar { display:flex; gap:8px; flex-wrap:wrap; }
     button { border:1px solid var(--line); border-radius:10px; background:#141e2b; color:var(--text); padding:8px 13px; font:inherit; font-weight:700; font-size:13px; cursor:pointer; transition:.15s ease; display:inline-flex; align-items:center; gap:6px; }
     button:hover:not(:disabled) { border-color:var(--cyan); transform:translateY(-1px); }
@@ -30,6 +133,8 @@
     .fire { background:#7a1c30; border-color:var(--red); color:#fff; }
     .danger { background:#301722; border-color:#9c334b; color:#ffd9e2; }
     .miniBtn { padding:3px 7px; font-size:11px; border-radius:6px; background:#182536; border-color:#2d4561; color:#a9d2ff; }
+
+    /* --- Motor cards --- */
     .motorSliders { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
     .mCard { position:relative; background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:13px; padding:12px 14px; transition:border-color .2s,background .2s; }
     .mCard.stalled { border-color:var(--red); background:linear-gradient(180deg,#2a1215,#1a0a0c); animation:stallPulse 1.2s infinite; }
@@ -42,6 +147,8 @@
     .mSub { display:flex; justify-content:space-between; font-size:11px; color:#8aa2ba; margin-bottom:6px; }
     input[type=range] { width:100%; accent-color:var(--cyan); cursor:pointer; margin:4px 0; }
     .mFoot { display:flex; justify-content:space-between; font-size:10px; color:#6e859c; }
+
+    /* --- Layout --- */
     .layout { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr); gap:14px; align-items:start; }
     .panel { background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:15px; overflow:hidden; }
     .panelHead { display:flex; align-items:center; justify-content:space-between; padding:11px 15px; border-bottom:1px solid var(--line); gap:10px; flex-wrap:wrap; }
@@ -49,6 +156,8 @@
     .liveDist { display:flex; align-items:center; gap:10px; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; }
     .liveBarWrap { width:115px; height:9px; background:#080d14; border:1px solid #293d54; border-radius:999px; overflow:hidden; }
     .liveBar { height:100%; width:0%; background:var(--green); transition:width .12s,background-color .12s; }
+
+    /* --- Stage (цель/прицел) --- */
     .stageWrap { padding:13px; }
     .stage { position:relative; width:100%; aspect-ratio:16/10; min-height:290px; max-height:460px; overflow:hidden; border:1px solid #304966; border-radius:12px; background:#060a11; cursor:crosshair; touch-action:none; user-select:none; }
     canvas#heatCanvas { position:absolute; inset:0; width:100%; height:100%; display:block; pointer-events:none; }
@@ -63,14 +172,20 @@
     .stage.locked .reticle { border-color:var(--green); box-shadow:0 0 22px #00e67666; }
     .stageLabel { position:absolute; z-index:2; left:12px; top:10px; color:#dbeafe; font-size:10px; font-weight:800; letter-spacing:.13em; pointer-events:none; }
     .stageHint { position:absolute; z-index:2; left:12px; bottom:10px; color:#cbd5e1; font-size:11px; pointer-events:none; }
+
+    /* --- Room (вид сверху) --- */
     .roomWrap { padding:13px; border-top:1px solid var(--line); }
     .roomHead { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:11px; color:var(--muted); gap:8px; flex-wrap:wrap; }
     canvas#roomCanvas { width:100%; height:300px; display:block; border:1px solid #283c54; border-radius:12px; background:#060a10; }
+
+    /* --- Tabs --- */
     .tabs { display:grid; grid-template-columns:repeat(3,1fr); border-bottom:1px solid var(--line); background:#0b1018; }
     .tabBtn { border:0; border-radius:0; background:transparent; color:var(--muted); padding:11px 8px; font-size:12px; font-weight:700; justify-content:center; border-bottom:2px solid transparent; transform:none !important; }
     .tabBtn.active { color:var(--cyan); background:#111b28; border-bottom-color:var(--cyan); }
     .tabPane { display:none; padding:14px; }
     .tabPane.active { display:block; }
+
+    /* --- Forms --- */
     .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .field { display:flex; flex-direction:column; gap:4px; }
     .field label { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; }
@@ -80,6 +195,8 @@
     .sensorBadge { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:999px; font-size:11px; font-weight:700; background:#0c1724; border:1px solid #28405c; color:#9bc4e8; }
     .sensorBadge.alert { background:#301320; border-color:var(--red); color:#ffb3c4; }
     .logBox { margin-top:12px; padding:9px 10px; border-radius:9px; background:#070b12; border:1px solid #1e2b3c; color:#99b2cc; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; max-height:200px; overflow:auto; white-space:pre-wrap; }
+
+    /* --- Modals --- */
     .modalBackdrop { position:fixed; inset:0; background:#000a; backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:99; padding:16px; }
     .modalBackdrop.open { display:flex; }
     .modalCard { background:#0f1722; border:1px solid #2f4d6e; border-radius:15px; padding:18px; max-width:520px; width:100%; }
@@ -90,26 +207,33 @@
     .legItem { display:flex; align-items:center; gap:7px; font-size:11px; color:#dbeafe; background:#080d14; border:1px solid #1e2c3e; border-radius:8px; padding:5px 7px; }
     .legSwatch { width:13px; height:13px; border-radius:4px; flex:0 0 auto; border:1px solid #0008; }
     .hint { margin-top:12px; padding:9px 10px; background:#0a1622; border:1px solid #1e3a52; border-radius:8px; font-size:11px; color:#8ea1b5; }
+
     @media (max-width:980px) { .layout { grid-template-columns:1fr; } .motorSliders { grid-template-columns:1fr 1fr; } }
     @media (max-width:600px) { .motorSliders { grid-template-columns:1fr; } .grid2 { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
   <main class="app">
+
+    <!-- ===== HEADER: бренд + бейдж трекера + статус подключения ===== -->
     <header>
       <div class="brand">
         <div class="logo">EV3</div>
         <div>
-          TURRET BT CONTROL v10
-          <small>ФІКС ДАТЧИКА (правильний байткод) • КАЛІБР→ЦЕНТР • C PRE-FIRE • СТОПОР</small>
+          TURRET BT CONTROL v10.1
+          <small>ДОКУМЕНТОВАНО + ФІКСИ: СКАН Y • IR • PRE-FIRE TIMING • CONNECT CLEANUP</small>
         </div>
       </div>
       <div class="headerRight">
         <span class="sensorBadge" id="trackerBadge">Стеження: ВИМК</span>
-        <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
+        <div class="status">
+          <span class="dot" id="statusDot"></span>
+          <span id="statusText">Не підключено</span>
+        </div>
       </div>
     </header>
 
+    <!-- ===== TOOLBAR: главные действия ===== -->
     <div class="toolbar">
       <button class="primary" id="connectBtn">Підключити EV3</button>
       <button class="sound" id="soundBtn" disabled>Тест звук</button>
@@ -123,6 +247,7 @@
       <button class="danger" id="resetSettingsBtn" title="Скинути всі налаштування">↺ Налашт.</button>
     </div>
 
+    <!-- ===== МОТОРНЫЕ КАРТОЧКИ: jog-слайдеры + stall-индикаторы ===== -->
     <section class="motorSliders">
       <div class="mCard" id="mCardA">
         <span class="stallBadge" id="stallBadgeA"></span>
@@ -147,7 +272,10 @@
       </div>
     </section>
 
+    <!-- ===== ОСНОВНОЙ LAYOUT ===== -->
     <div class="layout">
+
+      <!-- ---- Левая колонка: stage + вид сверху ---- -->
       <section class="panel">
         <div class="panelHead">
           <strong>ПРИЦІЛ ТА ПЛАВНА ТЕПЛОВА КАРТА</strong>
@@ -156,16 +284,20 @@
             <div class="liveBarWrap"><div class="liveBar" id="liveBar"></div></div>
           </div>
         </div>
+
+        <!-- Stage: сюда двигается мышь, здесь reticle и canvas тепловой карты -->
         <div class="stageWrap">
           <div class="stage" id="stage">
             <canvas id="heatCanvas" width="960" height="600"></canvas>
             <div class="stageGrid"></div>
             <div class="horizon"></div><div class="vline"></div>
-            <div class="stageLabel" id="stageLabel">READY • v10</div>
+            <div class="stageLabel" id="stageLabel">READY • v10.1</div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Рухай мишкою по полю — турель слідує • клік = залп C</div>
           </div>
         </div>
+
+        <!-- Вид сверху: полярный график по данным скана -->
         <div class="roomWrap">
           <div class="roomHead">
             <strong style="color:#c4dcf2;letter-spacing:.08em">ВИД ЗВЕРХУ</strong>
@@ -175,6 +307,7 @@
         </div>
       </section>
 
+      <!-- ---- Правая колонка: табы ---- -->
       <aside class="panel">
         <div class="tabs">
           <button class="tabBtn active" data-tab="sensorTab">Датчик / Скан</button>
@@ -182,6 +315,7 @@
           <button class="tabBtn" data-tab="fireTab">Залп / Лог</button>
         </div>
 
+        <!-- Tab 1: Датчик / Скан -->
         <div class="tabPane active" id="sensorTab">
           <div class="grid2">
             <div class="field">
@@ -235,8 +369,8 @@
           <div class="controlRow"><label for="debugSensor">Debug: логувати сирі фрейми</label><input id="debugSensor" type="checkbox"></div>
 
           <div class="grid2" style="margin-top:10px">
-            <div class="field"><label for="triggerCm">Поріг цілі (см)</label><input id="triggerCm" type="number" value="45" min="3" max="250"></div>
-            <div class="field"><label for="deltaThreshold">Поріг Δ (см)</label><input id="deltaThreshold" type="number" value="10" min="2" max="100"></div>
+            <div class="field"><label for="triggerCm">Поріг цілі (см / %)</label><input id="triggerCm" type="number" value="45" min="3" max="250"></div>
+            <div class="field"><label for="deltaThreshold">Поріг Δ</label><input id="deltaThreshold" type="number" value="10" min="2" max="100"></div>
           </div>
 
           <div style="display:flex;gap:8px;margin-top:12px">
@@ -245,6 +379,7 @@
           </div>
         </div>
 
+        <!-- Tab 2: Моторы / Лимиты -->
         <div class="tabPane" id="motionTab">
           <div class="grid2">
             <div class="field"><label>Мін A (°) <button type="button" class="miniBtn" data-grab="A" data-target="minA">Взяти</button></label><input id="minA" type="number" value="-180"></div>
@@ -261,6 +396,7 @@
           <div class="hint"><b style="color:#c4dcf2">Порада:</b> якщо турель перелітає — зменш <b>Макс. швидкість</b> до 40–50%. Якщо B майже не рухається — переконайся що <b>revB</b> вимкнено і <b>Макс. швидкість</b> ≥ 60%.</div>
         </div>
 
+        <!-- Tab 3: Залп / Лог -->
         <div class="tabPane" id="fireTab">
           <div class="grid2">
             <div class="field"><label for="cTurns">Обороти C (1 = 360°)</label><input id="cTurns" type="number" value="1" min="0.1" max="10" step="0.1"></div>
@@ -271,12 +407,13 @@
           <div class="controlRow"><label for="cPreFireEnabled">Рухати до перед-вістрілу перед залпом</label><input id="cPreFireEnabled" type="checkbox"></div>
           <div class="controlRow"><label for="fireCooldownMs">Пауза авто-залпу (мс)</label><input id="fireCooldownMs" type="number" value="1500" min="400" max="10000" step="100" style="width:110px"></div>
           <div class="hint">Якщо <b>Перед-вістріл = 0</b> то C спочатку їде в 0°, потім робить вказану кількість обертів і вертається в 0°.</div>
-          <div class="logBox" id="logBox">Готово v10.</div>
+          <div class="logBox" id="logBox">Готово v10.1.</div>
         </div>
       </aside>
     </div>
   </main>
 
+  <!-- ===== МОДАЛКИ ===== -->
   <div class="modalBackdrop" id="modalBackdrop">
     <div class="modalCard">
       <h3 id="modalTitle">Повідомлення</h3>
@@ -297,88 +434,200 @@
 (() => {
   'use strict';
 
-  const PORT_A = 0x01, PORT_B = 0x02, PORT_C = 0x04, MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
-  const OP_SOUND = 0x94, OP_INPUT_DEVICE = 0x99, OP_OUTPUT_STOP = 0xA3, OP_OUTPUT_POWER = 0xA4, OP_OUTPUT_START = 0xA6, OP_OUTPUT_CLR_COUNT = 0xB2;
+  /* ==========================================================================
+     РАЗДЕЛ 1. КОНСТАНТЫ ПРОТОКОЛА И КАЛИБРОВКИ
+     ========================================================================== */
+
+  // --- Порты (битовые маски для OUTx) ---
+  const PORT_A = 0x01, PORT_B = 0x02, PORT_C = 0x04;
+  const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
+
+  // --- EV3 opcodes (см. шапку файла) ---
+  const OP_SOUND          = 0x94;
+  const OP_INPUT_DEVICE   = 0x99;
+  const OP_OUTPUT_STOP    = 0xA3;
+  const OP_OUTPUT_POWER   = 0xA4;
+  const OP_OUTPUT_START   = 0xA6;
+  const OP_OUTPUT_CLR_COUNT = 0xB2;
+
+  // --- Ключ для localStorage/cookie ---
   const LS_KEY = 'ev3_turret_v10';
 
+  // --- [FIX v10.1] КАЛИБРУЕМАЯ ФИЗИЧЕСКАЯ КОНСТАНТА ---
+  //   Сколько градусов проедет мотор за 1 секунду при 1% мощности.
+  //   Используется во ВСЕХ расчётах времени движения:
+  //     - pre-fire C
+  //     - N оборотов C
+  //     - шаг B в скане
+  //     - возврат B в центр после скана
+  //     - калибровка B
+  //     - симуляция позиции в servoLoop
+  //
+  //   Ориентиры (EV3 под нагрузкой турели):
+  //     Large Motor  (A, B): ~8-12 °/с на 1%
+  //     Medium Motor (C):    ~12-16 °/с на 1%
+  //
+  //   В v10 стояло 3.5 — это давало ~4× перелёт, особенно на малых
+  //   дельтах (pre-fire). Теперь 10.0 как компромисс.
+  //
+  //   КАК ТЮНИТЬ:
+  //     - перелёт → увеличь (напр. 14)
+  //     - недолёт → уменьши (напр. 7)
+  const DEG_PER_SEC_PER_POWER = 10.0;
+
+  // --- [FIX v10.1] Мёртвая зона pre-fire C ---
+  //   Если дельта < этого значения — не дёргаем мотор (иначе
+  //   таймер Math.max(...) даёт микро-импульс, мотор реально
+  //   проезжает намного больше).
+  const PREFIRE_DEADBAND_DEG = 8;
+
+  /* ==========================================================================
+     РАЗДЕЛ 2. УТИЛИТЫ (DOM, цвета, cookies)
+     ========================================================================== */
+
   const $ = (id) => document.getElementById(id);
-  const settingIds = [
-    'sensorMode','sensorPort','roomZoom','scanRows','scanStartAtMin','scanSpeed','tiltPowerB','pollToggle','trackMotion',
-    'autoFireOnTrack','triggerCm','deltaThreshold','minA','maxA','minB','maxB',
-    'speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','cPreFire','cPreFireSpeed','cPreFireEnabled','fireCooldownMs','debugSensor'
-  ];
-
-  const BAND_HEX = ['#ff1744','#ff5252','#ff6d00','#ff9100','#ffc400','#ffea00','#d4e157','#76ff03','#00e676','#1de9b6','#00e5ff','#00b0ff','#2979ff','#3d5afe','#651fff','#aa00ff','#d500f9','#f50057','#8d6e63','#90a4ae','#cfd8dc'];
-  const BAND_RGB = BAND_HEX.map(h => { const n = parseInt(h.slice(1),16); return [(n>>16)&255,(n>>8)&255,n&255]; });
-
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-  function setCookie(name, value, days = 365) { try { const expires = new Date(Date.now() + days*24*60*60*1000).toUTCString(); document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`; } catch(e){} }
-  function getCookie(name) { try { const cs = document.cookie.split('; '); for (const c of cs) { const eq = c.indexOf('='); if (eq > 0 && c.slice(0,eq) === name) return decodeURIComponent(c.slice(eq+1)); } } catch(e){} return null; }
+  // Список всех сохраняемых настроек (id инпутов)
+  const settingIds = [
+    'sensorMode','sensorPort','roomZoom','scanRows','scanStartAtMin',
+    'scanSpeed','tiltPowerB','pollToggle','trackMotion',
+    'autoFireOnTrack','triggerCm','deltaThreshold','minA','maxA','minB','maxB',
+    'speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','cPreFire',
+    'cPreFireSpeed','cPreFireEnabled','fireCooldownMs','debugSensor'
+  ];
 
+  // Палитра: 21 цвет, шаг 5 см, 0..100 см
+  const BAND_HEX = [
+    '#ff1744','#ff5252','#ff6d00','#ff9100','#ffc400','#ffea00','#d4e157',
+    '#76ff03','#00e676','#1de9b6','#00e5ff','#00b0ff','#2979ff','#3d5afe',
+    '#651fff','#aa00ff','#d500f9','#f50057','#8d6e63','#90a4ae','#cfd8dc'
+  ];
+  const BAND_RGB = BAND_HEX.map(h => {
+    const n = parseInt(h.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  });
+
+  // Cookie helpers (fallback для localStorage на file://)
+  function setCookie(name, value, days = 365) {
+    try {
+      const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString();
+      document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+    } catch (e) {}
+  }
+  function getCookie(name) {
+    try {
+      const cs = document.cookie.split('; ');
+      for (const c of cs) {
+        const eq = c.indexOf('=');
+        if (eq > 0 && c.slice(0, eq) === name) return decodeURIComponent(c.slice(eq + 1));
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  // Интерполяция цвета по дистанции (0..100 см → палитра)
   function colorForCm(cm, alpha = 1) {
-    if (!Number.isFinite(cm) || cm < 0) return `rgba(15,23,42,${alpha*0.35})`;
+    if (!Number.isFinite(cm) || cm < 0) return `rgba(15,23,42,${alpha * 0.35})`;
     const pos = clamp(cm, 0, 100) / 5;
-    const i0 = Math.floor(pos), i1 = Math.min(BAND_RGB.length-1, i0+1), frac = pos - i0;
-    const r = Math.round(BAND_RGB[i0][0] + (BAND_RGB[i1][0]-BAND_RGB[i0][0])*frac);
-    const g = Math.round(BAND_RGB[i0][1] + (BAND_RGB[i1][1]-BAND_RGB[i0][1])*frac);
-    const b = Math.round(BAND_RGB[i0][2] + (BAND_RGB[i1][2]-BAND_RGB[i0][2])*frac);
+    const i0 = Math.floor(pos), i1 = Math.min(BAND_RGB.length - 1, i0 + 1);
+    const frac = pos - i0;
+    const r = Math.round(BAND_RGB[i0][0] + (BAND_RGB[i1][0] - BAND_RGB[i0][0]) * frac);
+    const g = Math.round(BAND_RGB[i0][1] + (BAND_RGB[i1][1] - BAND_RGB[i0][1]) * frac);
+    const b = Math.round(BAND_RGB[i0][2] + (BAND_RGB[i1][2] - BAND_RGB[i0][2]) * frac);
     return `rgba(${r},${g},${b},${alpha})`;
   }
 
+  // Построить легенду (используется в модалке "Кольори")
   function buildLegend() {
-    const grid = $('legendGrid'); grid.innerHTML = '';
+    const grid = $('legendGrid');
+    grid.innerHTML = '';
     for (let cm = 0; cm <= 100; cm += 5) {
       const el = document.createElement('div');
       el.className = 'legItem';
-      el.innerHTML = `<span class="legSwatch" style="background:${colorForCm(cm)}"></span><span>${cm < 100 ? `${cm}–${cm+5} см` : '100+ см'}</span>`;
+      el.innerHTML = `<span class="legSwatch" style="background:${colorForCm(cm)}"></span><span>${cm < 100 ? `${cm}–${cm + 5} см` : '100+ см'}</span>`;
       grid.appendChild(el);
     }
   }
 
+  // Табы: переключение
   document.querySelectorAll('.tabBtn').forEach(btn => btn.addEventListener('click', () => {
     document.querySelectorAll('.tabBtn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tabPane').forEach(p => p.classList.remove('active'));
-    btn.classList.add('active'); $(btn.dataset.tab).classList.add('active');
+    btn.classList.add('active');
+    $(btn.dataset.tab).classList.add('active');
   }));
 
-  function showModal(title, text) { $('modalTitle').textContent = title; $('modalText').textContent = text; $('modalBackdrop').classList.add('open'); }
+  // Модалки
+  function showModal(title, text) {
+    $('modalTitle').textContent = title;
+    $('modalText').textContent = text;
+    $('modalBackdrop').classList.add('open');
+  }
   $('modalOkBtn').addEventListener('click', () => $('modalBackdrop').classList.remove('open'));
   $('paletteBtn').addEventListener('click', () => $('paletteBackdrop').classList.add('open'));
   $('paletteCloseBtn').addEventListener('click', () => $('paletteBackdrop').classList.remove('open'));
-  $('paletteBackdrop').addEventListener('click', e => { if (e.target === $('paletteBackdrop')) $('paletteBackdrop').classList.remove('open'); });
+  $('paletteBackdrop').addEventListener('click', e => {
+    if (e.target === $('paletteBackdrop')) $('paletteBackdrop').classList.remove('open');
+  });
 
+  // Лог в правую панель
   function log(msg) {
-    const box = $('logBox'), t = new Date().toLocaleTimeString('uk-UA', { hour12:false });
+    const box = $('logBox');
+    const t = new Date().toLocaleTimeString('uk-UA', { hour12: false });
     box.textContent = `[${t}] ${msg}\n` + box.textContent.slice(0, 6000);
   }
-  function hex(bytes) { return Array.from(bytes).map(b => b.toString(16).padStart(2,'0')).join(' '); }
+  function hex(bytes) {
+    return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ');
+  }
 
+  /* ==========================================================================
+     РАЗДЕЛ 3. ПРОТОКОЛ EV3: отправка / приём
+     ========================================================================== */
+
+  // LC1: однобайтовая константа (int8, -100..100)
   const lc1 = (val) => [0x81, clamp(Math.round(val), -100, 100) & 0xFF];
-  const lc2 = (val) => { const v = Math.round(val); return [0x82, v & 0xFF, (v >> 8) & 0xFF]; };
+  // LC2: двухбайтовая константа (int16 LE)
+  const lc2 = (val) => {
+    const v = Math.round(val);
+    return [0x82, v & 0xFF, (v >> 8) & 0xFF];
+  };
 
-  let port = null, writer = null, reader = null, readLoopRunning = false, isConnected = false;
-  let rxBuffer = new Uint8Array(0), pendingReplies = new Map(), msgCounter = 1, btQueue = Promise.resolve();
+  // Состояние соединения
+  let port = null, writer = null, reader = null;
+  let readLoopRunning = false, isConnected = false;
+  let rxBuffer = new Uint8Array(0);
+  let pendingReplies = new Map();   // id → { resolve, timer }
+  let msgCounter = 1;
+  let btQueue = Promise.resolve();  // сериализация всех записей в порт
   let pollTimer = null, servoTimer = null;
-  let mouseEnabled = false, mouseHasMoved = false, isFiring = false, isCalibrating = false, isScanning = false;
-  let lastSensorVal = null, smoothedSensorVal = null, lastAutoFireAt = 0;
 
+  // Состояние UI/логики
+  let mouseEnabled = false, mouseHasMoved = false;
+  let isFiring = false, isCalibrating = false, isScanning = false;
+  let lastSensorVal = null, smoothedSensorVal = null;
+  let lastAutoFireAt = 0;
+
+  // Позиции моторов (оценка, без реальных энкодеров)
   const pos = { A: 0, B: 0, C: 0 };
   const jogSpeed = { A: 0, B: 0, C: 0 };
-  const lastPower = { A: null, B: null, C: null };
-  let targetPan = 0, targetTilt = 0, rawTargetPan = 0, rawTargetTilt = 0;
+  const lastPower = { A: null, B: null, C: null }; // для дедупликации POWER
+  let targetPan = 0, targetTilt = 0;
+  let rawTargetPan = 0, rawTargetTilt = 0;
   let lastTime = performance.now();
-  let servoBusy = false;
-  let roomPoints = [], demoSeed = 1;
+  let servoBusy = false;  // реентрантность servoLoop
+  let roomPoints = [];    // для вида сверху
+  let demoSeed = 1;
 
-  // Stall detection per motor
+  // Stall-детекция (A, B)
   const stall = {
     A: { time: 0, dir: 0, active: false },
     B: { time: 0, dir: 0, active: false }
   };
 
+  // Визуал stall
   function updateStallVisual(key) {
-    const card = $('mCard'+key), badge = $('stallBadge'+key);
+    const card = $('mCard' + key), badge = $('stallBadge' + key);
     if (!card || !badge) return;
     const s = stall[key];
     if (s.active) {
@@ -391,6 +640,7 @@
       badge.classList.remove('show');
     }
   }
+  // Детектор: если долго >2.5с есть power>20 и ошибка>15 — считаем застрял
   function checkStall(key, pwr, err, dt) {
     const s = stall[key];
     if (Math.abs(pwr) > 20 && Math.abs(err) > 15) {
@@ -418,53 +668,88 @@
     }
   }
 
+  // --- RX буфер: накопление и разбор фреймов ---
   function appendBytes(chunk) {
     const m = new Uint8Array(rxBuffer.length + chunk.length);
-    m.set(rxBuffer, 0); m.set(chunk, rxBuffer.length); rxBuffer = m;
+    m.set(rxBuffer, 0);
+    m.set(chunk, rxBuffer.length);
+    rxBuffer = m;
   }
+
+  // Разбор: [LEN][ID][REPLY][DATA] → resolve pendingReplies[id]
   function processRxBuffer() {
     while (rxBuffer.length >= 2) {
       const len = rxBuffer[0] | (rxBuffer[1] << 8);
       if (len < 3 || len > 1024) { rxBuffer = rxBuffer.slice(1); continue; }
       if (rxBuffer.length < len + 2) break;
-      const frame = rxBuffer.slice(0, len + 2); rxBuffer = rxBuffer.slice(len + 2);
+      const frame = rxBuffer.slice(0, len + 2);
+      rxBuffer = rxBuffer.slice(len + 2);
       const id = frame[2] | (frame[3] << 8);
       const p = pendingReplies.get(id);
-      if (p) { clearTimeout(p.timer); pendingReplies.delete(id); p.resolve(frame); }
+      if (p) {
+        clearTimeout(p.timer);
+        pendingReplies.delete(id);
+        p.resolve(frame);
+      }
     }
   }
+
   async function startReadLoop() {
     if (!port || !port.readable) return;
-    readLoopRunning = true; reader = port.readable.getReader();
+    readLoopRunning = true;
+    reader = port.readable.getReader();
     try {
       while (readLoopRunning) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value && value.length) { appendBytes(value); processRxBuffer(); }
+        if (value && value.length) {
+          appendBytes(value);
+          processRxBuffer();
+        }
       }
-    } catch (e) { if (readLoopRunning) log('RX: ' + e.message); }
-    finally { try { reader.releaseLock(); } catch {} reader = null; }
+    } catch (e) {
+      if (readLoopRunning) log('RX: ' + e.message);
+    } finally {
+      try { reader.releaseLock(); } catch {}
+      reader = null;
+    }
   }
-  function enqueueBt(fn) { btQueue = btQueue.then(fn, fn); return btQueue; }
+
+  // Сериализация BT-операций (writer.write не любит параллельность)
+  function enqueueBt(fn) {
+    btQueue = btQueue.then(fn, fn);
+    return btQueue;
+  }
+
+  // Команда без ответа (CMD_TYPE = 0x80)
   function sendNoReply(bytecode) {
     if (!writer || !isConnected) return Promise.resolve();
     return enqueueBt(async () => {
       const id = (msgCounter = (msgCounter + 1) & 0xFFFF) || 1;
       const body = [id & 0xFF, (id >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
       const pkt = new Uint8Array(body.length + 2);
-      pkt[0] = body.length & 0xFF; pkt[1] = (body.length >> 8) & 0xFF; pkt.set(body, 2);
+      pkt[0] = body.length & 0xFF;
+      pkt[1] = (body.length >> 8) & 0xFF;
+      pkt.set(body, 2);
       await writer.write(pkt);
     });
   }
+
+  // Команда с ответом (CMD_TYPE = 0x00), ждём reply с тем же id
   function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 500) {
     if (!writer || !isConnected) return Promise.resolve(null);
     return enqueueBt(async () => {
       const id = (msgCounter = (msgCounter + 1) & 0xFFFF) || 1;
       const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, globalBytes & 0xFF, 0x00, ...bytecode];
       const pkt = new Uint8Array(body.length + 2);
-      pkt[0] = body.length & 0xFF; pkt[1] = (body.length >> 8) & 0xFF; pkt.set(body, 2);
+      pkt[0] = body.length & 0xFF;
+      pkt[1] = (body.length >> 8) & 0xFF;
+      pkt.set(body, 2);
       const reply = new Promise(resolve => {
-        const timer = setTimeout(() => { pendingReplies.delete(id); resolve(null); }, timeoutMs);
+        const timer = setTimeout(() => {
+          pendingReplies.delete(id);
+          resolve(null);
+        }, timeoutMs);
         pendingReplies.set(id, { resolve, timer });
       });
       await writer.write(pkt);
@@ -472,25 +757,30 @@
     });
   }
 
-  // ============================================================
-  // v10 SENSOR FIX: working bytecode from user's file
-  //   [0x99, 0x1D, layer(0), port, type(0), mode(0), values(1), GV(0x60)]
-  //   Response: frame[4] === 0x02 → float at +5 (no status byte in Direct Reply)
-  // ============================================================
+  /* ==========================================================================
+     РАЗДЕЛ 4. ДАТЧИК: чтение и обработка
+     ========================================================================== */
+
+  // READSI (0x99 0x1D) с GV=0x60.
+  // Ответ: float32 LE на offset 5 (без status-байта — Direct Reply).
   async function readSensorValue() {
     const mode = $('sensorMode').value;
+
+    // Демо-режим: эмуляция без железа
     if (mode === 'demo') {
       const val = clamp(36 + Math.sin(Date.now() / 600 + demoSeed) * 26, 4, 96);
-      handleSensorReading(val, 'см'); return val;
+      handleSensorReading(val, 'см');
+      return val;
     }
     if (!isConnected) return null;
+
     const sPort = parseInt($('sensorPort').value, 10) || 0;
 
-    // EXACT working bytecode: layer=0, port, type=0 (auto), mode=0 (default), values=1, GV=0x60
+    // READSI: layer=0, port, type=0 (auto), mode=0 (default), values=1, GV=0x60
     const bytecode = [0x99, 0x1D, 0x00, sPort, 0x00, 0x00, 0x01, 0x60];
-
     const frame = await sendWithReply(bytecode, 4, 500);
     if (!frame) return null;
+
     if ($('debugSensor').checked) log(`[sensor] TX ${hex(bytecode)} | RX ${hex(frame)}`);
 
     if (frame.length < 9) {
@@ -502,7 +792,6 @@
       return null;
     }
 
-    // Direct Reply: float immediately at +5 (NO status byte)
     const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     const val = dv.getFloat32(5, true);
     if (!Number.isFinite(val)) {
@@ -515,45 +804,113 @@
     return val;
   }
 
+  // Обработка одного замера: сглаживание, UI, триггер цели
+  //
+  // [FIX v10.1] IR proximity:
+  //   Для US: val <= threshold → близко (цель).
+  //   Для IR: val >= threshold → близко (цель).  ← ИСПРАВЛЕНО
+  //   Для Gyro: |val| >= threshold → цель.
+  //
+  // Также цвет для IR инвертирован: 100% → "0 см" (красный),
+  // 0% → "100 см" (серо-голубой).
   function handleSensorReading(val, unit) {
-    smoothedSensorVal = smoothedSensorVal === null ? val : smoothedSensorVal * 0.65 + val * 0.35;
+    // Сглаживание EMA (0.65 старое + 0.35 новое)
+    smoothedSensorVal = smoothedSensorVal === null
+      ? val
+      : smoothedSensorVal * 0.65 + val * 0.35;
+
     const out = $('sensorReadout'), bar = $('liveBar'), badge = $('trackerBadge');
-    const col = unit === 'см' ? colorForCm(val) : '#38e2ff';
+    const isIR = unit === '%';
+
+    // [FIX v10.1] Цвет: для IR инвертируем, чтобы 100% = "близко" = красный
+    const colorVal = isIR ? (100 - val) : val;
+    const col = unit === 'см' || isIR ? colorForCm(colorVal) : '#38e2ff';
+
     if (unit === 'см' && (val >= 255 || val < 0)) {
-      out.textContent = 'Датчик: > 255 см'; out.style.color = colorForCm(255); bar.style.width = '100%'; bar.style.backgroundColor = colorForCm(255);
+      out.textContent = 'Датчик: > 255 см';
+      out.style.color = colorForCm(255);
+      bar.style.width = '100%';
+      bar.style.backgroundColor = colorForCm(255);
     } else {
-      out.textContent = `Датчик: ${smoothedSensorVal.toFixed(1)} ${unit}`; out.style.color = col;
-      bar.style.width = `${clamp(unit === '°' ? Math.abs(val)/180*100 : val, 2, 100)}%`; bar.style.backgroundColor = col;
+      out.textContent = `Датчик: ${smoothedSensorVal.toFixed(1)} ${unit}`;
+      out.style.color = col;
+      const fillPct = unit === '°'
+        ? Math.abs(val) / 180 * 100
+        : (isIR ? val : val);  // IR и US: прямое значение в %
+      bar.style.width = `${clamp(fillPct, 2, 100)}%`;
+      bar.style.backgroundColor = col;
     }
+
+    // Трекер выключен — просто обновляем lastSensorVal
     if (!$('trackMotion').checked) {
-      badge.textContent = 'Стеження: ВИМК'; badge.classList.remove('alert'); $('stage').classList.remove('locked');
-      lastSensorVal = val; return;
+      badge.textContent = 'Стеження: ВИМК';
+      badge.classList.remove('alert');
+      $('stage').classList.remove('locked');
+      lastSensorVal = val;
+      return;
     }
+
+    // Проверка "цель в зоне поражения"
+    const thr = Number($('triggerCm').value) || 45;
     const delta = lastSensorVal !== null ? Math.abs(val - lastSensorVal) : 0;
-    const inRange = unit === '°' ? Math.abs(val) >= (Number($('triggerCm').value)||45) : (val > 0 && val <= (Number($('triggerCm').value)||45));
-    const moved = delta >= (Number($('deltaThreshold').value)||10);
+    const moved = delta >= (Number($('deltaThreshold').value) || 10);
+
+    // [FIX v10.1] Разная логика для US / IR / Gyro
+    let inRange;
+    if (unit === '°') {
+      inRange = Math.abs(val) >= thr;
+    } else if (isIR) {
+      // IR: больше % = ближе к объекту
+      inRange = val >= thr;
+    } else {
+      // US: меньше см = ближе
+      inRange = (val > 0 && val <= thr);
+    }
+
     if (inRange || moved) {
-      badge.textContent = `ЦІЛЬ! ${val.toFixed(0)}${unit}`; badge.classList.add('alert'); $('stage').classList.add('locked');
-      if ($('autoFireOnTrack').checked && isConnected && !isFiring && !isScanning && Date.now() - lastAutoFireAt >= (Number($('fireCooldownMs').value)||1500)) {
-        lastAutoFireAt = Date.now(); void fireShot();
+      badge.textContent = `ЦІЛЬ! ${val.toFixed(0)}${unit}`;
+      badge.classList.add('alert');
+      $('stage').classList.add('locked');
+
+      // Авто-залп с cooldown
+      if ($('autoFireOnTrack').checked && isConnected && !isFiring && !isScanning
+          && Date.now() - lastAutoFireAt >= (Number($('fireCooldownMs').value) || 1500)) {
+        lastAutoFireAt = Date.now();
+        void fireShot();
       }
     } else {
-      badge.textContent = `Стеження: ок`; badge.classList.remove('alert'); $('stage').classList.remove('locked');
+      badge.textContent = 'Стеження: ок';
+      badge.classList.remove('alert');
+      $('stage').classList.remove('locked');
     }
     lastSensorVal = val;
   }
 
+  /* ==========================================================================
+     РАЗДЕЛ 5. УПРАВЛЕНИЕ МОТОРАМИ
+     ========================================================================== */
+
+  // Применить реверс (A/B) к заданной мощности
   function motorDir(key, pwr) {
-    const rev = key === 'A' ? $('revA').checked : key === 'B' ? $('revB').checked : false;
+    const rev = key === 'A' ? $('revA').checked
+              : key === 'B' ? $('revB').checked
+              : false;
     return rev ? -pwr : pwr;
   }
+
+  // Установить мощность мотора. force=true → отправить даже если не изменилась.
+  // pwr==0 → OP_OUTPUT_STOP (с brake=1).
   async function setMotorPower(key, mask, signedPower, force = false) {
     const pwr = clamp(Math.round(motorDir(key, signedPower)), -100, 100);
     if (!force && lastPower[key] === pwr) return;
     lastPower[key] = pwr;
-    if (pwr === 0) await sendNoReply([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
-    else await sendNoReply([OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr), OP_OUTPUT_START, 0x00, mask]);
+    if (pwr === 0) {
+      await sendNoReply([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
+    } else {
+      await sendNoReply([OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr), OP_OUTPUT_START, 0x00, mask]);
+    }
   }
+
   async function stopAll(brake = 1) {
     jogSpeed.A = jogSpeed.B = jogSpeed.C = 0;
     lastPower.A = lastPower.B = lastPower.C = 0;
@@ -561,126 +918,200 @@
     $('jogALabel').textContent = $('jogBLabel').textContent = $('jogCLabel').textContent = '0%';
     await sendNoReply([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
   }
-  async function testSound() { if (isConnected) await sendNoReply([OP_SOUND, 0x01, ...lc1(60), ...lc2(740), ...lc2(200)]); }
 
-  // ============================================================
-  // v10 FIRE: pre-fire position + N turns (ends back at pre-fire)
-  // ============================================================
+  async function testSound() {
+    if (isConnected) {
+      await sendNoReply([OP_SOUND, 0x01, ...lc1(60), ...lc2(740), ...lc2(200)]);
+    }
+  }
+
+  /* ==========================================================================
+     РАЗДЕЛ 6. ЗАЛП (fireShot)
+     ==========================================================================
+     Логика:
+       1. Если включён pre-fire — повернуть C в позицию preFire (кратчайший путь).
+       2. Сделать turns * 360° оборотов.
+       3. Т.к. turns — целое число оборотов, физически мотор возвращается
+          в исходную точку. Обновляем pos.C соответственно.
+     ========================================================================== */
   async function fireShot() {
     if (!isConnected || isFiring) return;
-    isFiring = true; $('fireBtn').disabled = true; $('stage').classList.add('firing');
+    isFiring = true;
+    $('fireBtn').disabled = true;
+    $('stage').classList.add('firing');
     try {
       const preFireEnabled = $('cPreFireEnabled').checked;
       const preFire = Number($('cPreFire').value) || 0;
-      const preFireSpeed = clamp(Number($('cPreFireSpeed').value)||80, 30, 100);
-      const turns = clamp(Math.abs(Number($('cTurns').value)||1), 0.1, 10);
-      const pwr = clamp(Number($('cSpeed').value)||100, 20, 100);
+      const preFireSpeed = clamp(Number($('cPreFireSpeed').value) || 80, 30, 100);
+      const turns = clamp(Math.abs(Number($('cTurns').value) || 1), 0.1, 10);
+      const pwr = clamp(Number($('cSpeed').value) || 100, 20, 100);
       const deg = turns * 360;
 
-      // Step 1: move to pre-fire
+      // --- Шаг 1: pre-fire ---
       if (preFireEnabled) {
-        // delta to preFire (shortest path in ±180)
         const deltaRaw = preFire - pos.C;
+        // Нормируем в ±180
         const norm = ((deltaRaw + 180) % 360 + 360) % 360 - 180;
-        if (Math.abs(norm) > 3) {
+
+        // [FIX v10.1] Мёртвая зона — не дёргаем мотор при малой дельте
+        if (Math.abs(norm) > PREFIRE_DEADBAND_DEG) {
           const dir = Math.sign(norm);
-          const ms = Math.max(120, Math.round(Math.abs(norm) / (preFireSpeed * 3.5) * 1000));
+          // [FIX v10.1] Используем калибруемую константу вместо 3.5
+          const ms = Math.round(Math.abs(norm) / (preFireSpeed * DEG_PER_SEC_PER_POWER) * 1000);
           log(`C пре-вістріл: → ${preFire}° (${dir > 0 ? '+' : '-'}${Math.round(Math.abs(norm))}° / ${ms}мс)`);
           await setMotorPower('C', PORT_C, dir * preFireSpeed, true);
           await new Promise(r => setTimeout(r, ms));
           await setMotorPower('C', PORT_C, 0, true);
           await new Promise(r => setTimeout(r, 180));
-          // Note: without real feedback can't detect stall; user can manually jog
-          // pos.C will be reset to preFire below (assume reached)
           pos.C = preFire;
+        } else {
+          pos.C = preFire; // в мёртвой зоне — считаем что уже там
         }
       }
 
-      // Step 2: do N turns
-      const ms = Math.max(180, Math.round(deg / (pwr * 3.5) * 1000));
+      // --- Шаг 2: N оборотов ---
+      // [FIX v10.1] Тот же калибруемый фактор
+      const ms = Math.round(deg / (pwr * DEG_PER_SEC_PER_POWER) * 1000);
       log(`C залп: ${deg}° (${turns.toFixed(2)} об) @ ${pwr}% / ${ms}мс`);
       await setMotorPower('C', PORT_C, pwr, true);
       await new Promise(r => setTimeout(r, ms));
       await setMotorPower('C', PORT_C, 0, true);
       await new Promise(r => setTimeout(r, 120));
 
-      // Step 3: 360° integer turns = same physical position
-      // So reset pos.C to preFire (or 0 if preFire not enabled)
+      // --- Шаг 3: обновление pos.C ---
+      // Целые обороты → физически то же место
       if (preFireEnabled) pos.C = preFire;
-      else pos.C = (pos.C + deg) % 360;  // keep for display
+      else pos.C = (pos.C + deg) % 360;
 
       updateUI();
       log(`C залп готово.`);
-    } finally { isFiring = false; $('stage').classList.remove('firing'); if (isConnected) $('fireBtn').disabled = false; }
+    } finally {
+      isFiring = false;
+      $('stage').classList.remove('firing');
+      if (isConnected) $('fireBtn').disabled = false;
+    }
   }
+
+  /* ==========================================================================
+     РАЗДЕЛ 7. ТЕПЛОВАЯ КАРТА + ВИД СВЕРХУ
+     ========================================================================== */
 
   function clearHeatCanvas() {
     $('heatCanvas').getContext('2d').clearRect(0, 0, $('heatCanvas').width, $('heatCanvas').height);
-    roomPoints = []; drawRoomTopDown();
-  }
-  function paintSmoothBlob(nx, ny, distCm) {
-    const c = $('heatCanvas'), ctx = c.getContext('2d');
-    const x = clamp(nx,0,1)*c.width, y = clamp(ny,0,1)*c.height;
-    const rad = Math.max(70, c.height/(Number($('scanRows').value)||5)*1.4);
-    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, colorForCm(distCm, 0.78)); g.addColorStop(0.5, colorForCm(distCm, 0.4)); g.addColorStop(1, colorForCm(distCm, 0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI*2); ctx.fill();
+    roomPoints = [];
+    drawRoomTopDown();
   }
 
+  // Радиальный градиент в точке (nx, ny) в нормализованных [0,1] координатах
+  function paintSmoothBlob(nx, ny, distCm) {
+    const c = $('heatCanvas'), ctx = c.getContext('2d');
+    const x = clamp(nx, 0, 1) * c.width;
+    const y = clamp(ny, 0, 1) * c.height;
+    const rad = Math.max(70, c.height / (Number($('scanRows').value) || 5) * 1.4);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, colorForCm(distCm, 0.78));
+    g.addColorStop(0.5, colorForCm(distCm, 0.4));
+    g.addColorStop(1, colorForCm(distCm, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Полярный график "вид сверху": концентрические полукольца + точки скана
   function drawRoomTopDown() {
     const c = $('roomCanvas'), ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
+
     const zoom = $('roomZoom').value;
     const vals = roomPoints.map(p => p.dist).filter(v => v > 0);
-    const maxCm = zoom !== 'auto' ? Number(zoom) : (vals.length ? (Math.max(...vals) <= 65 ? 75 : Math.max(...vals) <= 130 ? 130 : 255) : 60);
+    const maxCm = zoom !== 'auto'
+      ? Number(zoom)
+      : (vals.length
+          ? (Math.max(...vals) <= 65 ? 75 : Math.max(...vals) <= 130 ? 130 : 255)
+          : 60);
+
     const step = maxCm <= 50 ? 5 : maxCm <= 130 ? 15 : 35;
     $('roomScaleLabel').textContent = `Масштаб 0–${maxCm} см • кільця ${step} см`;
-    const cx = c.width/2, cy = c.height-24, maxR = Math.min(c.width*0.45, c.height-40);
-    ctx.strokeStyle = '#1b2d42'; ctx.font = '11px ui-monospace, monospace';
+
+    const cx = c.width / 2, cy = c.height - 24;
+    const maxR = Math.min(c.width * 0.45, c.height - 40);
+
+    // Кольца
+    ctx.strokeStyle = '#1b2d42';
+    ctx.font = '11px ui-monospace, monospace';
     for (let d = step; d <= maxCm; d += step) {
-      const r = (d/maxCm)*maxR;
-      ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 0, false); ctx.stroke();
-      ctx.fillStyle = '#7ea0bf'; ctx.fillText(`${d}см`, cx+6, cy-r+13);
+      const r = (d / maxCm) * maxR;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, Math.PI, 0, false);
+      ctx.stroke();
+      ctx.fillStyle = '#7ea0bf';
+      ctx.fillText(`${d}см`, cx + 6, cy - r + 13);
     }
-    ctx.fillStyle = '#38e2ff'; ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI*2); ctx.fill();
+
+    // Центр (турель)
+    ctx.fillStyle = '#38e2ff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fill();
+
     if (roomPoints.length < 2) return;
-    const sorted = [...roomPoints].sort((a,b)=>a.angle-b.angle);
+
+    // Полилиния по точкам (сортировка по углу)
+    const sorted = [...roomPoints].sort((a, b) => a.angle - b.angle);
     ctx.beginPath();
     sorted.forEach((pt, i) => {
-      const rad = ((pt.angle-90)*Math.PI)/180, r = clamp(pt.dist/maxCm, 0.04, 1.05)*maxR;
-      const x = cx + Math.cos(rad)*r, y = cy + Math.sin(rad)*r;
-      if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      const rad = ((pt.angle - 90) * Math.PI) / 180;
+      const r = clamp(pt.dist / maxCm, 0.04, 1.05) * maxR;
+      const x = cx + Math.cos(rad) * r;
+      const y = cy + Math.sin(rad) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
-    ctx.strokeStyle = '#38e2ff'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = '#38e2ff';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
   }
 
-  // ============================================================
-  // v10 SCAN: user's formula step = range / rows
-  //   Start at minB (or maxB), then step ± step each pass
-  //   Position count = rows+1 (inclusive from min to max)
-  // ============================================================
+  /* ==========================================================================
+     РАЗДЕЛ 8. СКАН ЗМЕЙКОЙ (A × B)
+     ==========================================================================
+     Алгоритм:
+       1. Поехать B в стартовый предел (minB или maxB).
+       2. Для каждого яруса r = 0..rows (всего rows+1 позиций):
+          - проехать A от края до края (влево/вправо — чередуя)
+          - во время прохода читать датчик → paintSmoothBlob
+          - в середине диапазона B записать точку в roomPoints
+          - сдвинуть B на stepB (= rangeB / rows)
+       3. Вернуть B в центр.
+     ========================================================================== */
   async function scanXY() {
     if (isScanning || isFiring) return;
     const mode = $('sensorMode').value;
-    if (!isConnected && mode !== 'demo') { showModal('EV3 не підключено', 'Підключи EV3 або обери Демо-режим.'); return; }
-    isScanning = true; mouseEnabled = false; mouseHasMoved = false; demoSeed = (demoSeed + 1) % 10000;
-    clearHeatCanvas(); setButtons();
+    if (!isConnected && mode !== 'demo') {
+      showModal('EV3 не підключено', 'Підключи EV3 або обери Демо-режим.');
+      return;
+    }
+    isScanning = true;
+    mouseEnabled = false;
+    mouseHasMoved = false;
+    demoSeed = (demoSeed + 1) % 10000;
+    clearHeatCanvas();
+    setButtons();
 
     const minA = Number($('minA').value), maxA = Number($('maxA').value);
     const minB = Number($('minB').value), maxB = Number($('maxB').value);
     const rows = Number($('scanRows').value) || 5;
     const startAtMin = $('scanStartAtMin').checked;
-    const scanSpd = clamp(Number($('scanSpeed').value)||45, 25, 85);
-    const tiltPwr = clamp(Number($('tiltPowerB').value)||75, 45, 100);
+    const scanSpd = clamp(Number($('scanSpeed').value) || 45, 25, 85);
+    const tiltPwr = clamp(Number($('tiltPowerB').value) || 75, 45, 100);
 
-    // User's formula: step = range / rows
     const rangeB = maxB - minB;
-    const stepB = rangeB / rows;             // e.g., 100/8 = 12.5
-    const totalPositions = rows + 1;         // e.g., 9 positions from min to max inclusive
+    const stepB = rangeB / rows;
+    const totalPositions = rows + 1;
 
-    const sweepMs = Math.round(clamp(2200*(45/scanSpd), 1000, 4500));
-    // Duration to move B by one step (at tiltPwr, Large Motor ~ 3.5°/s per %)
-    const tiltStepMs = Math.max(150, Math.round(stepB / (tiltPwr * 3.5) * 1000));
+    const sweepMs = Math.round(clamp(2200 * (45 / scanSpd), 1000, 4500));
+    // [FIX v10.1] Калибруемая константа
+    const tiltStepMs = Math.max(80, Math.round(stepB / (tiltPwr * DEG_PER_SEC_PER_POWER) * 1000));
 
     log(`Скан: ${totalPositions} позицій B, крок ${stepB.toFixed(1)}°, старт ${startAtMin ? 'знизу' : 'зверху'}`);
 
@@ -688,15 +1119,12 @@
       $('stageLabel').textContent = 'SCANNING...';
       let liveCount = 0;
 
-      // Move B to start position first
+      // --- Поехать B в стартовый предел ---
       if (isConnected) {
-        // Assume we start at current pos, move to start position with long enough pulse
-        // If startAtMin: go down (negative) for a while, then assume at minB
-        // If !startAtMin: go up (positive) for a while, then assume at maxB
         const startPwr = startAtMin ? -tiltPwr : tiltPwr;
         await setMotorPower('B', PORT_B, startPwr, true);
-        // Move enough to reach the limit: 2x rangeB / speed
-        const startMs = Math.max(500, Math.round(rangeB / (tiltPwr * 3.5) * 1000 * 1.5));
+        // 1.5× rangeB гарантированно доводит до упора
+        const startMs = Math.max(400, Math.round(rangeB / (tiltPwr * DEG_PER_SEC_PER_POWER) * 1000 * 1.5));
         await new Promise(res => setTimeout(res, startMs));
         await setMotorPower('B', PORT_B, 0, true);
         await new Promise(res => setTimeout(res, 150));
@@ -704,13 +1132,22 @@
         updateUI();
       }
 
+      // --- Основной цикл по ярусам ---
       for (let r = 0; r < totalPositions; r++) {
         if (!isScanning) return;
-        const ltr = r % 2 === 0;
-        const goalB = startAtMin ? (minB + r * stepB) : (maxB - r * stepB);
-        const ny = startAtMin ? (r / rows) : (1 - r / rows);
 
-        // Move B by one step (after first pass)
+        const ltr = r % 2 === 0;   // чётные — слева направо
+        const goalB = startAtMin ? (minB + r * stepB) : (maxB - r * stepB);
+
+        // [FIX v10.1] Согласование оси Y со сканом:
+        //   Мышь: py=0 (верх стадии) → ny=1 → B=maxB (если reverseY не включён).
+        //   Скан: при startAtMin=true, r=0 → B=minB (низ).
+        //   Раньше было ny=r/rows → при r=0 ny=0 (низ стадии) — но
+        //   стадия низ = maxB по мыши. Карта была "вверх ногами".
+        //   Теперь: r=0 (B=minB) → ny=1 (низ стадии) ✓
+        const ny = startAtMin ? (1 - r / rows) : (r / rows);
+
+        // --- Сдвиг B на шаг (кроме первого) ---
         if (r > 0 && isConnected) {
           const dir = startAtMin ? 1 : -1;
           await setMotorPower('B', PORT_B, dir * tiltPwr, true);
@@ -720,20 +1157,28 @@
         }
         pos.B = goalB;
 
-        if (isConnected) await setMotorPower('A', PORT_A, ltr ? scanSpd : -scanSpd, true);
+        // --- Проход по A ---
+        if (isConnected) {
+          await setMotorPower('A', PORT_A, ltr ? scanSpd : -scanSpd, true);
+        }
+
         const t0 = performance.now();
         while (performance.now() - t0 < sweepMs) {
           if (!isScanning) return;
-          const p = clamp((performance.now() - t0)/sweepMs, 0, 1);
-          const nx = ltr ? p : 1 - p;
-          pos.A = minA + nx*(maxA - minA);
-          const rect = $('stage').getBoundingClientRect();
-          $('reticle').style.left = `${(nx*rect.width).toFixed(1)}px`;
-          $('reticle').style.top = `${(ny*rect.height).toFixed(1)}px`;
 
+          const p = clamp((performance.now() - t0) / sweepMs, 0, 1);
+          const nx = ltr ? p : 1 - p;
+          pos.A = minA + nx * (maxA - minA);
+
+          // Двигать reticle
+          const rect = $('stage').getBoundingClientRect();
+          $('reticle').style.left = `${(nx * rect.width).toFixed(1)}px`;
+          $('reticle').style.top = `${(ny * rect.height).toFixed(1)}px`;
+
+          // Читать датчик
           let dist = null;
           if (mode === 'demo') {
-            dist = clamp(18 + Math.sin(nx*Math.PI*2+demoSeed)*18 + Math.cos(ny*Math.PI)*10, 4, 95);
+            dist = clamp(18 + Math.sin(nx * Math.PI * 2 + demoSeed) * 18 + Math.cos(ny * Math.PI) * 10, 4, 95);
             handleSensorReading(dist, 'см');
             await new Promise(res => setTimeout(res, 45));
           } else {
@@ -741,22 +1186,28 @@
             if (v !== null && v >= 0 && v < 255) { dist = v; liveCount++; }
             await new Promise(res => setTimeout(res, 40));
           }
+
           if (dist !== null) {
             paintSmoothBlob(nx, ny, dist);
-            if (r === Math.floor(totalPositions/2)) { roomPoints.push({ angle: pos.A, dist }); drawRoomTopDown(); }
+            // Средний ярус → точка для "вида сверху"
+            if (r === Math.floor(totalPositions / 2)) {
+              roomPoints.push({ angle: pos.A, dist });
+              drawRoomTopDown();
+            }
           }
           updateUI();
         }
+
         if (isConnected) await setMotorPower('A', PORT_A, 0, true);
       }
 
-      // Return B to center after scan
+      // --- Вернуть B в центр ---
       if (isConnected && rows > 1) {
         const centerB = (minB + maxB) / 2;
         const currentB = startAtMin ? (minB + rows * stepB) : (maxB - rows * stepB);
         const backDist = Math.abs(centerB - currentB);
         const backDir = centerB > currentB ? 1 : -1;
-        const backMs = Math.max(200, Math.round(backDist / (tiltPwr * 3.5) * 1000));
+        const backMs = Math.max(150, Math.round(backDist / (tiltPwr * DEG_PER_SEC_PER_POWER) * 1000));
         await setMotorPower('B', PORT_B, backDir * tiltPwr, true);
         await new Promise(res => setTimeout(res, backMs));
         await setMotorPower('B', PORT_B, 0, true);
@@ -767,22 +1218,33 @@
       log(`Скан готовий. Замірів: ${liveCount}.`);
     } finally {
       if (isConnected) await stopAll(1);
-      isScanning = false; setButtons();
+      isScanning = false;
+      setButtons();
     }
   }
 
-  // ============================================================
-  // v10 CALIBRATION: B test + move to center (minB+maxB)/2
-  // ============================================================
+  /* ==========================================================================
+     РАЗДЕЛ 9. КАЛИБРОВКА B
+     ==========================================================================
+     Логика:
+       1. Едем вверх 700 мс (до упора maxB).
+       2. Едем вниз 1500 мс (до упора minB).
+       3. Считаем что B = minB.
+       4. Едем в центр (minB + maxB) / 2.
+     ========================================================================== */
   async function runCalibration() {
     if (!isConnected || isCalibrating) return;
-    isCalibrating = true; mouseEnabled = false; mouseHasMoved = false; setButtons();
+    isCalibrating = true;
+    mouseEnabled = false;
+    mouseHasMoved = false;
+    setButtons();
     try {
-      const tiltPwr = clamp(Number($('tiltPowerB').value)||75, 45, 100);
+      const tiltPwr = clamp(Number($('tiltPowerB').value) || 75, 45, 100);
       const minB = Number($('minB').value), maxB = Number($('maxB').value);
       const centerB = (minB + maxB) / 2;
 
       log(`Калібр B: тест вгору/вниз (${minB}..${maxB}, центр ${centerB})`);
+
       await setMotorPower('B', PORT_B, tiltPwr, true);
       await new Promise(r => setTimeout(r, 700));
       await setMotorPower('B', PORT_B, -tiltPwr, true);
@@ -790,15 +1252,15 @@
       await setMotorPower('B', PORT_B, 0, true);
       await new Promise(r => setTimeout(r, 250));
 
-      // Assume B is now at minB (after long down move)
+      // После длинного down-движения считаем что B в minB
       pos.B = minB;
 
-      // Move to center
+      // Едем в центр
       const dist = centerB - minB;
       if (Math.abs(dist) > 2) {
         const pwr = 60;
-        // Use conservative factor 1.5: at 60%, ~90°/s
-        const durationMs = Math.max(200, Math.round(Math.abs(dist) / (pwr * 1.5) * 1000));
+        // [FIX v10.1] Калибруемая константа
+        const durationMs = Math.max(100, Math.round(Math.abs(dist) / (pwr * DEG_PER_SEC_PER_POWER) * 1000));
         log(`Калібр B: рух до центру ${centerB}° (${dist > 0 ? '+' : ''}${Math.round(dist)}° / ${durationMs}мс)`);
         await setMotorPower('B', PORT_B, Math.sign(dist) * pwr, true);
         await new Promise(r => setTimeout(r, durationMs));
@@ -806,32 +1268,63 @@
         await new Promise(r => setTimeout(r, 150));
       }
 
-      pos.B = centerB; targetTilt = centerB; rawTargetTilt = centerB;
+      pos.B = centerB;
+      targetTilt = centerB;
+      rawTargetTilt = centerB;
       updateUI();
       log(`Калібр B готово. B = ${centerB}° (центр ${minB}..${maxB}).`);
-    } finally { await stopAll(1); isCalibrating = false; setButtons(); }
+    } finally {
+      await stopAll(1);
+      isCalibrating = false;
+      setButtons();
+    }
   }
 
+  /* ==========================================================================
+     РАЗДЕЛ 10. JOG-СЛАЙДЕРЫ (ручное управление моторами)
+     ==========================================================================
+     input → задать скорость; change/pointerup → сбросить в 0.
+     ========================================================================== */
   function bindJog(key, mask) {
-    const slider = $('jog'+key), label = $('jog'+key+'Label');
+    const slider = $('jog' + key), label = $('jog' + key + 'Label');
+
     const apply = async () => {
       const val = isConnected ? Number(slider.value) : 0;
-      jogSpeed[key] = val; label.textContent = `${val}%`;
+      jogSpeed[key] = val;
+      label.textContent = `${val}%`;
       if (!isConnected) return;
-      // Manual jog releases any stall on this motor
       if (key === 'A' || key === 'B') clearStall(key);
-      mouseEnabled = false; mouseHasMoved = false; setButtons();
+      mouseEnabled = false;
+      mouseHasMoved = false;
+      setButtons();
       await setMotorPower(key, mask, val, true);
     };
-    const release = async () => { slider.value = 0; jogSpeed[key] = 0; label.textContent = '0%'; if (isConnected) await setMotorPower(key, mask, 0, true); };
+
+    const release = async () => {
+      slider.value = 0;
+      jogSpeed[key] = 0;
+      label.textContent = '0%';
+      if (isConnected) await setMotorPower(key, mask, 0, true);
+    };
+
     slider.addEventListener('input', () => void apply());
     slider.addEventListener('change', () => void release());
     slider.addEventListener('pointerup', () => void release());
     slider.addEventListener('pointercancel', () => void release());
   }
-  bindJog('A', PORT_A); bindJog('B', PORT_B); bindJog('C', PORT_C);
+  bindJog('A', PORT_A);
+  bindJog('B', PORT_B);
+  bindJog('C', PORT_C);
 
-  // v10: slower factor 3.0 (from 5.0) — less overshoot for small range motors
+  /* ==========================================================================
+     РАЗДЕЛ 11. SERVO LOOP (слежение за мышью)
+     ==========================================================================
+     Вызывается каждые 140 мс. Логика:
+       - целевая позиция (targetPan, targetTilt) — сглаженная от мыши
+       - ошибка errA = target - pos.A
+       - мощность = clamp(err * 1.2, -maxSpd, maxSpd)
+       - симуляция позиции: pos += pwr * DEG_PER_SEC_PER_POWER * dt
+     ========================================================================== */
   async function servoLoop() {
     if (servoBusy) return;
     servoBusy = true;
@@ -843,10 +1336,12 @@
       const minA = Number($('minA').value), maxA = Number($('maxA').value);
       const minB = Number($('minB').value), maxB = Number($('maxB').value);
 
-      if (jogSpeed.A !== 0) pos.A = clamp(pos.A + jogSpeed.A * 3.2 * dt, minA, maxA);
-      if (jogSpeed.B !== 0) pos.B = clamp(pos.B + jogSpeed.B * 3.2 * dt, minB, maxB);
-      if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.2 * dt;
+      // Jog-симуляция позиции (для отображения)
+      if (jogSpeed.A !== 0) pos.A = clamp(pos.A + jogSpeed.A * DEG_PER_SEC_PER_POWER * dt, minA, maxA);
+      if (jogSpeed.B !== 0) pos.B = clamp(pos.B + jogSpeed.B * DEG_PER_SEC_PER_POWER * dt, minB, maxB);
+      if (jogSpeed.C !== 0) pos.C += jogSpeed.C * DEG_PER_SEC_PER_POWER * dt;
 
+      // Слежение за мышью
       if (mouseEnabled && mouseHasMoved && isConnected && writer && !isCalibrating && !isScanning) {
         targetPan  = targetPan  + (rawTargetPan  - targetPan)  * 0.3;
         targetTilt = targetTilt + (rawTargetTilt - targetTilt) * 0.3;
@@ -864,9 +1359,9 @@
         checkStall('A', pwrA, errA, dt);
         checkStall('B', pwrB, errB, dt);
 
-        // Factor 3.0 (was 5.0) — more conservative, less overshoot
-        if (pwrA !== 0) pos.A = clamp(pos.A + pwrA * 3.0 * dt, minA, maxA);
-        if (pwrB !== 0) pos.B = clamp(pos.B + pwrB * 3.0 * dt, minB, maxB);
+        // [FIX v10.1] Используем калибруемую константу
+        if (pwrA !== 0) pos.A = clamp(pos.A + pwrA * DEG_PER_SEC_PER_POWER * dt, minA, maxA);
+        if (pwrB !== 0) pos.B = clamp(pos.B + pwrB * DEG_PER_SEC_PER_POWER * dt, minB, maxB);
       }
       updateUI();
     } finally {
@@ -874,64 +1369,137 @@
     }
   }
 
+  /* ==========================================================================
+     РАЗДЕЛ 12. UI / СТАТУС / КНОПКИ
+     ========================================================================== */
   function updateUI() {
     $('posA').textContent = `${Math.round(pos.A)}°`;
     $('posB').textContent = `${Math.round(pos.B)}°`;
     $('posC').textContent = `${Math.round(pos.C)}°`;
-    $('posCTurns').textContent = `${(pos.C/360).toFixed(2)} об.`;
+    $('posCTurns').textContent = `${(pos.C / 360).toFixed(2)} об.`;
     $('targetAVal').textContent = `${Math.round(targetPan)}°`;
     $('targetBVal').textContent = `${Math.round(targetTilt)}°`;
   }
-  function setStatus(t, on = false) { $('statusText').textContent = t; $('statusDot').classList.toggle('on', on); }
+
+  function setStatus(t, on = false) {
+    $('statusText').textContent = t;
+    $('statusDot').classList.toggle('on', on);
+  }
+
   function setButtons() {
-    const dis = !isConnected, busy = isCalibrating || isScanning;
+    const dis = !isConnected;
+    const busy = isCalibrating || isScanning;
     $('connectBtn').textContent = isConnected ? "Від'єднати EV3" : 'Підключити EV3';
-    $('calibBtn').disabled = dis || busy; $('scanBtn').disabled = busy;
+    $('calibBtn').disabled = dis || busy;
+    $('scanBtn').disabled = busy;
     $('readSensorBtn').disabled = (dis && $('sensorMode').value !== 'demo') || busy;
-    $('soundBtn').disabled = dis; $('enableBtn').disabled = dis || busy;
-    $('fireBtn').disabled = dis || isFiring || busy; $('stopBtn').disabled = dis; $('zeroAllBtn').disabled = dis || busy;
+    $('soundBtn').disabled = dis;
+    $('enableBtn').disabled = dis || busy;
+    $('fireBtn').disabled = dis || isFiring || busy;
+    $('stopBtn').disabled = dis;
+    $('zeroAllBtn').disabled = dis || busy;
     $('jogA').disabled = $('jogB').disabled = $('jogC').disabled = dis || busy;
     document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis || busy);
     $('enableBtn').textContent = mouseEnabled ? 'Мишка: ВКЛ' : 'Мишка: ВИМК';
     $('enableBtn').classList.toggle('primary', mouseEnabled);
   }
+
   async function emergencyStop(msg = 'Зупинено') {
     mouseEnabled = mouseHasMoved = isCalibrating = isScanning = false;
-    clearStall('A'); clearStall('B');
+    clearStall('A');
+    clearStall('B');
     try { await stopAll(1); } catch {}
-    setStatus(msg, isConnected); setButtons(); log(msg);
+    setStatus(msg, isConnected);
+    setButtons();
+    log(msg);
   }
 
+  /* ==========================================================================
+     РАЗДЕЛ 13. ПОДКЛЮЧЕНИЕ / ОТКЛЮЧЕНИЕ EV3
+     ========================================================================== */
   async function connectEV3() {
-    if (!('serial' in navigator)) { showModal('Web Serial недоступний', 'Відкрий у Chrome або Edge.'); return; }
+    if (!('serial' in navigator)) {
+      showModal('Web Serial недоступний', 'Відкрий у Chrome або Edge.');
+      return;
+    }
     try {
       setStatus('Вибір порту EV3…');
       port = await navigator.serial.requestPort();
       await port.open({ baudRate: 115200 });
-      writer = port.writable.getWriter(); rxBuffer = new Uint8Array(0); pendingReplies.clear(); isConnected = true;
+      writer = port.writable.getWriter();
+      rxBuffer = new Uint8Array(0);
+      pendingReplies.clear();
+      isConnected = true;
       void startReadLoop();
+
+      // Handshake: очистка счётчиков + стоп всех + звук
       await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
-      await stopAll(1); await testSound();
+      await stopAll(1);
+      await testSound();
+
+      // Таймеры
       if (pollTimer) clearInterval(pollTimer);
-      pollTimer = setInterval(() => { if ($('pollToggle').checked && !isScanning && (isConnected || $('sensorMode').value === 'demo')) void readSensorValue(); }, 240);
+      pollTimer = setInterval(() => {
+        if ($('pollToggle').checked && !isScanning
+            && (isConnected || $('sensorMode').value === 'demo')) {
+          void readSensorValue();
+        }
+      }, 240);
+
       if (servoTimer) clearInterval(servoTimer);
       servoTimer = setInterval(() => void servoLoop(), 140);
-      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v10).');
-    } catch (e) { isConnected = false; setStatus('Помилка'); setButtons(); log(e.message); }
+
+      setStatus('EV3 підключено', true);
+      setButtons();
+      log('EV3 підключено (v10.1).');
+    } catch (e) {
+      // [FIX v10.1] Полная очистка при частичном сбое:
+      //   порт мог успеть открыться, но handshake упасть.
+      //   Без этой очистки порт остаётся занят → повторный connect падает.
+      readLoopRunning = false;
+      isConnected = false;
+      pendingReplies.forEach(p => { clearTimeout(p.timer); p.resolve(null); });
+      pendingReplies.clear();
+      try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch {}
+      try { if (writer) writer.releaseLock(); } catch {}
+      try { if (port) await port.close(); } catch {}
+      reader = writer = port = null;
+      setStatus('Помилка');
+      setButtons();
+      log(e.message);
+    }
   }
 
   async function disconnectEV3() {
-    readLoopRunning = false; clearInterval(pollTimer); clearInterval(servoTimer);
-    await emergencyStop('Від’єднано'); isConnected = false;
-    pendingReplies.forEach(p => { clearTimeout(p.timer); p.resolve(null); }); pendingReplies.clear();
-    try { if (reader) { await reader.cancel(); reader.releaseLock(); } if (writer) writer.releaseLock(); if (port) await port.close(); } catch {}
-    reader = writer = port = null; $('sensorReadout').textContent = 'Датчик: --- см'; $('liveBar').style.width = '0%';
-    smoothedSensorVal = null; setStatus('Не підключено'); setButtons();
+    readLoopRunning = false;
+    clearInterval(pollTimer);
+    clearInterval(servoTimer);
+    await emergencyStop('Від’єднано');
+    isConnected = false;
+    pendingReplies.forEach(p => { clearTimeout(p.timer); p.resolve(null); });
+    pendingReplies.clear();
+    try {
+      if (reader) { await reader.cancel(); reader.releaseLock(); }
+      if (writer) writer.releaseLock();
+      if (port) await port.close();
+    } catch {}
+    reader = writer = port = null;
+    $('sensorReadout').textContent = 'Датчик: --- см';
+    $('liveBar').style.width = '0%';
+    smoothedSensorVal = null;
+    setStatus('Не підключено');
+    setButtons();
   }
 
+  /* ==========================================================================
+     РАЗДЕЛ 14. СОХРАНЕНИЕ / ЗАГРУЗКА НАСТРОЕК
+     ========================================================================== */
   function saveSettings() {
     const d = {};
-    settingIds.forEach(id => { const el = $(id); if (el) d[id] = el.type === 'checkbox' ? el.checked : el.value; });
+    settingIds.forEach(id => {
+      const el = $(id);
+      if (el) d[id] = el.type === 'checkbox' ? el.checked : el.value;
+    });
     const json = JSON.stringify(d);
     try { localStorage.setItem(LS_KEY, json); } catch {}
     try { setCookie(LS_KEY, json, 365); } catch {}
@@ -939,25 +1507,39 @@
     $('scanSpeedLabel').textContent = `${$('scanSpeed').value}%`;
     $('tiltPowerBLabel').textContent = `${$('tiltPowerB').value}%`;
   }
+
   function loadSettings() {
     let raw = null, source = 'defaults';
-    try { const ls = localStorage.getItem(LS_KEY); if (ls) { raw = ls; source = 'localStorage'; } } catch {}
-    if (!raw) { try { const ck = getCookie(LS_KEY); if (ck) { raw = ck; source = 'cookie'; } } catch {} }
+    try {
+      const ls = localStorage.getItem(LS_KEY);
+      if (ls) { raw = ls; source = 'localStorage'; }
+    } catch {}
+    if (!raw) {
+      try {
+        const ck = getCookie(LS_KEY);
+        if (ck) { raw = ck; source = 'cookie'; }
+      } catch {}
+    }
     if (raw) {
       try {
         const d = JSON.parse(raw);
         settingIds.forEach(id => {
           if (d[id] !== undefined) {
-            const el = $(id); if (!el) return;
+            const el = $(id);
+            if (!el) return;
             if (el.type === 'checkbox') el.checked = Boolean(d[id]);
             else el.value = d[id];
           }
         });
-      } catch (e) { log('Помилка читання налаштувань: ' + e.message); source = 'error'; }
+      } catch (e) {
+        log('Помилка читання налаштувань: ' + e.message);
+        source = 'error';
+      }
     }
     log(`Налаштування завантажено з: ${source}`);
     saveSettings();
   }
+
   function resetSettings() {
     if (!confirm('Скинути ВСІ налаштування та перезавантажити сторінку?')) return;
     try { localStorage.removeItem(LS_KEY); } catch {}
@@ -965,37 +1547,64 @@
     location.reload();
   }
 
+  /* ==========================================================================
+     РАЗДЕЛ 15. ПРИВЯЗКА ОБРАБОТЧИКОВ
+     ========================================================================== */
+
+  // Изменения любых настроек → save
   settingIds.forEach(id => {
-    const el = $(id); if (!el) return;
-    el.addEventListener('change', () => { saveSettings(); if (id === 'roomZoom') drawRoomTopDown(); if (id === 'sensorMode') setButtons(); });
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('change', () => {
+      saveSettings();
+      if (id === 'roomZoom') drawRoomTopDown();
+      if (id === 'sensorMode') setButtons();
+    });
     el.addEventListener('input', saveSettings);
   });
-  document.querySelectorAll('[data-grab]').forEach(b => b.addEventListener('click', () => { $(b.dataset.target).value = Math.round(pos[b.dataset.grab]); saveSettings(); }));
+
+  // Кнопки "Взяти" — подставить текущую позицию в min/max
+  document.querySelectorAll('[data-grab]').forEach(b => b.addEventListener('click', () => {
+    $(b.dataset.target).value = Math.round(pos[b.dataset.grab]);
+    saveSettings();
+  }));
+
+  // Кнопки toolbar
   $('connectBtn').addEventListener('click', () => isConnected ? void disconnectEV3() : void connectEV3());
   $('calibBtn').addEventListener('click', () => void runCalibration());
   $('scanBtn').addEventListener('click', () => void scanXY());
-  $('readSensorBtn').addEventListener('click', async () => { const v = await readSensorValue(); log(v !== null ? `Датчик: ${v.toFixed(1)}` : 'Немає відповіді'); });
+  $('readSensorBtn').addEventListener('click', async () => {
+    const v = await readSensorValue();
+    log(v !== null ? `Датчик: ${v.toFixed(1)}` : 'Немає відповіді');
+  });
   $('clearMapBtn').addEventListener('click', clearHeatCanvas);
   $('soundBtn').addEventListener('click', () => void testSound());
   $('stopBtn').addEventListener('click', () => void emergencyStop('STOP'));
   $('fireBtn').addEventListener('click', () => void fireShot());
   $('resetSettingsBtn').addEventListener('click', resetSettings);
+
   $('zeroAllBtn').addEventListener('click', async () => {
-    pos.A = pos.B = pos.C = 0; targetPan = targetTilt = 0; rawTargetPan = rawTargetTilt = 0;
-    clearStall('A'); clearStall('B');
+    pos.A = pos.B = pos.C = 0;
+    targetPan = targetTilt = 0;
+    rawTargetPan = rawTargetTilt = 0;
+    clearStall('A');
+    clearStall('B');
     if (isConnected) await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
     updateUI();
   });
 
+  // Включение мыши
   $('enableBtn').addEventListener('click', async () => {
     if (!isConnected) return;
-    mouseEnabled = !mouseEnabled; mouseHasMoved = false;
+    mouseEnabled = !mouseEnabled;
+    mouseHasMoved = false;
     if (mouseEnabled) {
       await stopAll(1);
       lastPower.A = lastPower.B = null;
       targetPan = rawTargetPan = pos.A;
       targetTilt = rawTargetTilt = pos.B;
-      clearStall('A'); clearStall('B');
+      clearStall('A');
+      clearStall('B');
       setStatus('Мишка активна', true);
     } else {
       await emergencyStop('Мишку вимкнено');
@@ -1003,6 +1612,7 @@
     setButtons();
   });
 
+  // Мышь по stage
   $('stage').addEventListener('pointermove', (e) => {
     if (!mouseEnabled || isScanning) return;
     const rect = $('stage').getBoundingClientRect();
@@ -1010,21 +1620,49 @@
     const py = clamp(e.clientY - rect.top, 0, rect.height);
     $('reticle').style.left = `${px}px`;
     $('reticle').style.top = `${py}px`;
-    let nx = px / rect.width, ny = py / rect.height;
+
+    let nx = px / rect.width;
+    let ny = py / rect.height;
     if ($('reverseX').checked) nx = 1 - nx;
+    // По умолчанию мышь вверху → B=maxB (высоко). reverseY инвертирует.
     if (!$('reverseY').checked) ny = 1 - ny;
+
     const minA = Number($('minA').value), maxA = Number($('maxA').value);
     const minB = Number($('minB').value), maxB = Number($('maxB').value);
-    rawTargetPan = clamp(minA + nx*(maxA - minA), minA, maxA);
-    rawTargetTilt = clamp(minB + ny*(maxB - minB), minB, maxB);
+    rawTargetPan  = clamp(minA + nx * (maxA - minA), minA, maxA);
+    rawTargetTilt = clamp(minB + ny * (maxB - minB), minB, maxB);
     mouseHasMoved = true;
   });
 
-  $('stage').addEventListener('mousedown', (e) => { if (e.button === 0 && isConnected && !isCalibrating && !isScanning) { e.preventDefault(); void fireShot(); } });
-  window.addEventListener('keydown', (e) => { if (e.code === 'Escape') void emergencyStop('STOP — ESC'); else if (e.code === 'Space' && isConnected && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); void fireShot(); } });
+  // Клик по stage = залп
+  $('stage').addEventListener('mousedown', (e) => {
+    if (e.button === 0 && isConnected && !isCalibrating && !isScanning) {
+      e.preventDefault();
+      void fireShot();
+    }
+  });
 
-  buildLegend(); loadSettings(); clearHeatCanvas(); setButtons();
-  log('v10 готова. Датчик пофикшен. Налаштування у localStorage + cookie.');
+  // Горячие клавиши
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      void emergencyStop('STOP — ESC');
+    } else if (e.code === 'Space' && isConnected
+               && document.activeElement.tagName !== 'INPUT'
+               && document.activeElement.tagName !== 'BUTTON') {
+      // Space только если фокус не на инпуте/кнопке
+      e.preventDefault();
+      void fireShot();
+    }
+  });
+
+  /* ==========================================================================
+     РАЗДЕЛ 16. ИНИЦИАЛИЗАЦИЯ
+     ========================================================================== */
+  buildLegend();
+  loadSettings();
+  clearHeatCanvas();
+  setButtons();
+  log('v10.1 готова. Датчик пофикшен, скан Y согласован, IR-триггер исправлен, pre-fire с калибруемой константой.');
 })();
 </script>
 </body>
