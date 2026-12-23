@@ -1,0 +1,1195 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080c12">
+  <title>EV3 Turret Control — v3 (Smooth Scan & Continuous Heatmap)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070a10;
+      --panel: #0e141e;
+      --panel2: #121a26;
+      --line: #223042;
+      --muted: #8ea1b5;
+      --text: #eef5fc;
+      --cyan: #38e2ff;
+      --green: #00e676;
+      --red: #ff5277;
+      --purple: #b366ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(900px 480px at 15% -120px, #0d3a54 0%, transparent 65%),
+        radial-gradient(700px 420px at 90% -100px, #241645 0%, transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+    }
+    .app { max-width: 1380px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: linear-gradient(180deg, #101824, #0c121a);
+      border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; letter-spacing: .07em; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 11px;
+      border: 1px solid #38e2ff66; background: #0a2233; color: var(--cyan);
+      display: grid; place-items: center; font-size: 13px;
+      box-shadow: 0 0 18px #38e2ff22;
+    }
+    .brand small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .12em; margin-top: 2px; }
+    .headerRight { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #5b6b7f; box-shadow: 0 0 0 4px #5b6b7f22; transition: .2s; }
+    .dot.on { background: var(--green); box-shadow: 0 0 0 4px #00e67630, 0 0 10px #00e676; }
+
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      border: 1px solid var(--line); border-radius: 10px;
+      background: #141e2b; color: var(--text);
+      padding: 8px 13px; font: inherit; font-weight: 700; font-size: 13px;
+      cursor: pointer; transition: .15s ease; display: inline-flex; align-items: center; gap: 6px;
+    }
+    button:hover:not(:disabled) { border-color: var(--cyan); transform: translateY(-1px); box-shadow: 0 4px 14px #38e2ff1a; }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+    .primary { background: #0e4f6e; border-color: var(--cyan); color: #e6fbff; }
+    .sound { background: #1e2736; border-color: #3a516c; color: #c7e6ff; }
+    .calib { background: #123640; border-color: #2ea3b8; color: #c9f7ff; }
+    .radarBtn { background: #16294a; border-color: var(--cyan); color: #d6f6ff; }
+    .paletteBtn { background: #22193d; border-color: #9c66ff; color: #ebd9ff; }
+    .fire { background: #7a1c30; border-color: var(--red); color: #fff; box-shadow: 0 0 14px #ff527722; }
+    .danger { background: #301722; border-color: #9c334b; color: #ffd9e2; }
+    .miniBtn { padding: 3px 7px; font-size: 11px; border-radius: 6px; background: #182536; border-color: #2d4561; color: #a9d2ff; }
+
+    .motorSliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .mCard {
+      background: linear-gradient(180deg, var(--panel2), var(--panel));
+      border: 1px solid var(--line); border-radius: 13px; padding: 12px 14px;
+    }
+    .mTop { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+    .mTop span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+    .mTop strong { font-size: 18px; color: var(--green); font-variant-numeric: tabular-nums; }
+    .mSub { display: flex; justify-content: space-between; font-size: 11px; color: #8aa2ba; margin-bottom: 6px; }
+    input[type=range] { width: 100%; accent-color: var(--cyan); cursor: pointer; margin: 4px 0; }
+    .mFoot { display: flex; justify-content: space-between; font-size: 10px; color: #6e859c; }
+
+    .layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr); gap: 14px; align-items: start; }
+    .panel {
+      background: linear-gradient(180deg, var(--panel2), var(--panel));
+      border: 1px solid var(--line); border-radius: 15px; overflow: hidden;
+      box-shadow: 0 18px 46px #0004;
+    }
+    .panelHead {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 15px; border-bottom: 1px solid var(--line); gap: 10px; flex-wrap: wrap;
+    }
+    .panelHead strong { font-size: 12px; letter-spacing: .09em; color: #c4dcf2; }
+    .liveDist { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .liveBarWrap { width: 115px; height: 9px; background: #080d14; border: 1px solid #293d54; border-radius: 999px; overflow: hidden; }
+    .liveBar { height: 100%; width: 0%; background: var(--green); transition: width .12s, background-color .12s; }
+
+    .stageWrap { padding: 13px; }
+    .stage {
+      position: relative; width: 100%; aspect-ratio: 16/10; min-height: 290px; max-height: 460px;
+      overflow: hidden; border: 1px solid #304966; border-radius: 12px;
+      background: #060a11; cursor: crosshair; touch-action: none; user-select: none;
+    }
+    canvas#heatCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+    .stageGrid {
+      position: absolute; inset: 0; pointer-events: none;
+      background-image: linear-gradient(#6ea4d012 1px, transparent 1px), linear-gradient(90deg, #6ea4d012 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+    .horizon { position: absolute; left: 6%; right: 6%; top: 50%; height: 1px; background: #8bb8df33; pointer-events: none; }
+    .vline { position: absolute; top: 6%; bottom: 6%; left: 50%; width: 1px; background: #8bb8df33; pointer-events: none; }
+    .reticle {
+      position: absolute; left: 50%; top: 50%; width: 54px; height: 54px;
+      transform: translate(-50%, -50%); border: 1.5px solid #fff; border-radius: 50%;
+      pointer-events: none; transition: border-color .12s, box-shadow .12s;
+    }
+    .reticle:before, .reticle:after { content: ""; position: absolute; background: #fff; }
+    .reticle:before { width: 14px; height: 1.5px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    .reticle:after { height: 14px; width: 1.5px; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    .stage.firing .reticle { border-color: var(--red); box-shadow: 0 0 24px #ff527788; }
+    .stage.locked .reticle { border-color: var(--green); box-shadow: 0 0 22px #00e67666; }
+    .stageLabel { position: absolute; z-index: 2; left: 12px; top: 10px; color: #dbeafe; font-size: 10px; font-weight: 800; letter-spacing: .13em; pointer-events: none; text-shadow: 0 1px 4px #000; }
+    .stageHint { position: absolute; z-index: 2; left: 12px; bottom: 10px; color: #cbd5e1; font-size: 11px; pointer-events: none; text-shadow: 0 1px 4px #000; }
+
+    .roomWrap { padding: 13px; border-top: 1px solid var(--line); }
+    .roomHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 11px; color: var(--muted); gap: 8px; flex-wrap: wrap; }
+    canvas#roomCanvas { width: 100%; height: 300px; display: block; border: 1px solid #283c54; border-radius: 12px; background: #060a10; }
+
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); background: #0b1018; }
+    .tabBtn {
+      border: 0; border-radius: 0; background: transparent; color: var(--muted);
+      padding: 11px 8px; font-size: 12px; font-weight: 700; justify-content: center;
+      border-bottom: 2px solid transparent; transform: none !important; box-shadow: none !important;
+    }
+    .tabBtn.active { color: var(--cyan); background: #111b28; border-bottom-color: var(--cyan); }
+    .tabPane { display: none; padding: 14px; }
+    .tabPane.active { display: block; }
+
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+    input[type=number], select {
+      width: 100%; background: #080d14; border: 1px solid var(--line);
+      border-radius: 8px; color: var(--text); padding: 7px 9px; font: inherit; font-weight: 600;
+    }
+    .controlRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; font-size: 13px; }
+    input[type=checkbox] { accent-color: var(--cyan); width: 16px; height: 16px; cursor: pointer; }
+    .sensorBadge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
+      border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: #0c1724; border: 1px solid #28405c; color: #9bc4e8;
+    }
+    .sensorBadge.alert { background: #301320; border-color: var(--red); color: #ffb3c4; }
+
+    .logBox {
+      margin-top: 12px; padding: 9px 10px; border-radius: 9px;
+      background: #070b12; border: 1px solid #1e2b3c; color: #99b2cc;
+      font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      max-height: 170px; overflow: auto; white-space: pre-wrap;
+    }
+
+    .modalBackdrop {
+      position: fixed; inset: 0; background: #000a; backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; z-index: 99; padding: 16px;
+    }
+    .modalBackdrop.open { display: flex; }
+    .modalCard {
+      background: #0f1722; border: 1px solid #2f4d6e; border-radius: 15px;
+      padding: 18px; max-width: 520px; width: 100%; box-shadow: 0 24px 64px #000c;
+    }
+    .modalCard h3 { margin: 0 0 10px; font-size: 15px; color: var(--cyan); }
+    .modalCard p { margin: 0 0 14px; color: #cbd5e1; font-size: 13px; }
+    .modalFoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+    .legendGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 6px; margin-top: 10px; }
+    .legItem {
+      display: flex; align-items: center; gap: 7px; font-size: 11px; color: #dbeafe;
+      background: #080d14; border: 1px solid #1e2c3e; border-radius: 8px; padding: 5px 7px;
+    }
+    .legSwatch { width: 13px; height: 13px; border-radius: 4px; flex: 0 0 auto; border: 1px solid #0008; }
+
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .motorSliders { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 600px) {
+      .motorSliders { grid-template-columns: 1fr; }
+      .grid2 { grid-template-columns: 1fr; }
+      .app { padding: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand">
+        <div class="logo">EV3</div>
+        <div>
+          TURRET BT CONTROL v3
+          <small>ПЛАВНЕ СКАНУВАННЯ • ГРАДІЄНТНА КАРТА • A=БОКИ B=ВВЕРХ/ВНИЗ C=ЗАЛП</small>
+        </div>
+      </div>
+      <div class="headerRight">
+        <span class="sensorBadge" id="trackerBadge">Стеження: ВИМК</span>
+        <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">Не підключено</span></div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <button class="primary" id="connectBtn">Підключити EV3</button>
+      <button class="sound" id="soundBtn" disabled>Тест звук</button>
+      <button class="calib" id="calibBtn" disabled>Тест A+B</button>
+      <button class="radarBtn" id="scanBtn">Плавне сканування</button>
+      <button class="paletteBtn" id="paletteBtn">Кольори (градієнт)</button>
+      <button id="enableBtn" disabled>Мишка: ВИМК</button>
+      <button class="fire" id="fireBtn" disabled>ВОГОНЬ (C)</button>
+      <button id="zeroAllBtn" disabled>Скинути 0°</button>
+      <button class="danger" id="stopBtn" disabled>STOP (ESC)</button>
+    </div>
+
+    <section class="motorSliders">
+      <div class="mCard">
+        <div class="mTop"><span>Мотор A — Боки (PAN / X)</span><strong id="posA">0°</strong></div>
+        <div class="mSub"><span>Тест: <b id="jogALabel">0%</b></span><span>Ціль: <b id="targetAVal">0°</b></span></div>
+        <input id="jogA" type="range" min="-100" max="100" step="5" value="0" disabled>
+        <div class="mFoot"><span>← Ліворуч</span><span>0 (Стоп)</span><span>Праворуч →</span></div>
+      </div>
+
+      <div class="mCard">
+        <div class="mTop"><span>Мотор B — Вверх / Вниз (TILT / Y)</span><strong id="posB">0°</strong></div>
+        <div class="mSub"><span>Тест: <b id="jogBLabel">0%</b></span><span>Ціль: <b id="targetBVal">0°</b></span></div>
+        <input id="jogB" type="range" min="-100" max="100" step="5" value="0" disabled>
+        <div class="mFoot"><span>↓ Вниз</span><span>0 (Стоп)</span><span>Вгору ↑</span></div>
+      </div>
+
+      <div class="mCard">
+        <div class="mTop"><span>Мотор C — Залп / Перезарядка</span><strong id="posC">0°</strong></div>
+        <div class="mSub"><span>Тест: <b id="jogCLabel">0%</b></span><span>Обороти: <b id="posCTurns">0.00 об.</b></span></div>
+        <input id="jogC" type="range" min="-100" max="100" step="5" value="0" disabled>
+        <div class="mFoot"><span>← Назад</span><span>0 (Стоп)</span><span>Вперед →</span></div>
+      </div>
+    </section>
+
+    <div class="layout">
+      <section class="panel">
+        <div class="panelHead">
+          <strong>ПРИЦІЛ ТА ПЛАВНА ТЕПЛОВА КАРТА</strong>
+          <div class="liveDist">
+            <span id="sensorReadout">Датчик: --- см</span>
+            <div class="liveBarWrap"><div class="liveBar" id="liveBar"></div></div>
+          </div>
+        </div>
+
+        <div class="stageWrap">
+          <div class="stage" id="stage">
+            <canvas id="heatCanvas" width="960" height="600"></canvas>
+            <div class="stageGrid"></div>
+            <div class="horizon"></div><div class="vline"></div>
+            <div class="stageLabel" id="stageLabel">READY • SMOOTH CONTINUOUS SCAN</div>
+            <div class="reticle" id="reticle"></div>
+            <div class="stageHint" id="stageHint">Плавний прохід без ривків — заміри малюються поступово м'якими плямами</div>
+          </div>
+        </div>
+
+        <div class="roomWrap">
+          <div class="roomHead">
+            <strong style="color:#c4dcf2;letter-spacing:.08em">ВИД ЗВЕРХУ (ПЛАВНИЙ КОНТУР)</strong>
+            <span id="roomScaleLabel">Авто-масштаб • кільця кожні 15 см</span>
+          </div>
+          <canvas id="roomCanvas" width="920" height="300"></canvas>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <div class="tabs">
+          <button class="tabBtn active" data-tab="sensorTab">Датчик / Стеження</button>
+          <button class="tabBtn" data-tab="motionTab">Мотори / Межі</button>
+          <button class="tabBtn" data-tab="fireTab">Залп / Лог</button>
+        </div>
+
+        <div class="tabPane active" id="sensorTab">
+          <div class="grid2">
+            <div class="field">
+              <label for="sensorMode">Тип датчика</label>
+              <select id="sensorMode">
+                <option value="us_cm" selected>Ultrasonic (см, 0x1D)</option>
+                <option value="ir_prox">Infrared (близькість, 0x21)</option>
+                <option value="gyro_angle">Gyro / нахил (кут, 0x20)</option>
+                <option value="demo">Демо-режим (без EV3)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sensorPort">Порт датчика</label>
+              <select id="sensorPort">
+                <option value="0">Порт 1 (IN1)</option>
+                <option value="1">Порт 2 (IN2)</option>
+                <option value="2">Порт 3 (IN3)</option>
+                <option value="3" selected>Порт 4 (IN4)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="roomZoom">Масштаб зверху</label>
+              <select id="roomZoom">
+                <option value="auto" selected>Авто (детально)</option>
+                <option value="50">Макро (0–50 см)</option>
+                <option value="100">Кімната (0–100 см)</option>
+                <option value="255">Повний (0–255 см)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="scanRows">Рядки по вертикалі (Y)</label>
+              <select id="scanRows">
+                <option value="5">5 проходів</option>
+                <option value="7" selected>7 проходів</option>
+                <option value="9">9 проходів</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="controlRow" style="margin-top:10px">
+            <label for="scanSpeed">Швидкість плавного проходу</label>
+            <strong id="scanSpeedLabel">40%</strong>
+          </div>
+          <input id="scanSpeed" type="range" min="15" max="80" step="5" value="40">
+
+          <div class="controlRow" style="margin-top:8px">
+            <label for="pollToggle">Авто-опитування датчика</label>
+            <input id="pollToggle" type="checkbox" checked>
+          </div>
+          <div class="controlRow">
+            <label for="trackMotion">Стеження за рухом / зміною</label>
+            <input id="trackMotion" type="checkbox">
+          </div>
+          <div class="controlRow">
+            <label for="autoFireOnTrack">Авто-залп (мотор C) при цілі</label>
+            <input id="autoFireOnTrack" type="checkbox">
+          </div>
+
+          <div class="grid2" style="margin-top:10px">
+            <div class="field">
+              <label for="triggerCm">Поріг цілі (см або °)</label>
+              <input id="triggerCm" type="number" value="45" min="3" max="250" step="1">
+            </div>
+            <div class="field">
+              <label for="deltaThreshold">Чутливість руху (Δ)</label>
+              <input id="deltaThreshold" type="number" value="8" min="2" max="100" step="1">
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <button id="readSensorBtn" disabled>Читати раз</button>
+            <button id="clearMapBtn">Очистити карту</button>
+          </div>
+        </div>
+
+        <div class="tabPane" id="motionTab">
+          <div class="controlRow" style="margin-top:0;margin-bottom:8px">
+            <label for="freePan360">Мотор A (боки) без меж 360°</label>
+            <input id="freePan360" type="checkbox" checked>
+          </div>
+          <div class="grid2">
+            <div class="field">
+              <label>Мін A (°) <button type="button" class="miniBtn" data-grab="A" data-target="minA">Взяти</button></label>
+              <input id="minA" type="number" value="-90" step="1">
+            </div>
+            <div class="field">
+              <label>Макс A (°) <button type="button" class="miniBtn" data-grab="A" data-target="maxA">Взяти</button></label>
+              <input id="maxA" type="number" value="90" step="1">
+            </div>
+            <div class="field">
+              <label>Мін B (°) <button type="button" class="miniBtn" data-grab="B" data-target="minB">Взяти</button></label>
+              <input id="minB" type="number" value="-24" step="1">
+            </div>
+            <div class="field">
+              <label>Макс B (°) <button type="button" class="miniBtn" data-grab="B" data-target="maxB">Взяти</button></label>
+              <input id="maxB" type="number" value="24" step="1">
+            </div>
+          </div>
+          <div class="controlRow">
+            <label for="kickA">Мін. старт A (поштовх)</label>
+            <strong id="kickALabel">70%</strong>
+          </div>
+          <input id="kickA" type="range" min="30" max="100" step="5" value="70">
+          <div class="controlRow">
+            <label for="speed">Макс. швидкість (мишка)</label>
+            <strong id="speedLabel">90%</strong>
+          </div>
+          <input id="speed" type="range" min="30" max="100" step="5" value="90">
+          <div class="controlRow"><label for="revA">Реверс A (боки)</label><input id="revA" type="checkbox"></div>
+          <div class="controlRow"><label for="revB">Реверс B (вверх/вниз)</label><input id="revB" type="checkbox"></div>
+          <div class="controlRow"><label for="reverseX">Інвертувати вісь X (миша)</label><input id="reverseX" type="checkbox"></div>
+          <div class="controlRow"><label for="reverseY">Інвертувати вісь Y (миша)</label><input id="reverseY" type="checkbox"></div>
+        </div>
+
+        <div class="tabPane" id="fireTab">
+          <div class="grid2">
+            <div class="field">
+              <label for="cTurns">Обороти C (0.1–6 об.)</label>
+              <input id="cTurns" type="number" value="1" min="0.1" max="6" step="0.1">
+            </div>
+            <div class="field">
+              <label for="cSpeed">Потужність C (%)</label>
+              <input id="cSpeed" type="number" value="100" min="20" max="100" step="5">
+            </div>
+          </div>
+          <div class="controlRow">
+            <label for="fireCooldownMs">Пауза між авто-залпами (мс)</label>
+            <input id="fireCooldownMs" type="number" value="1500" min="400" max="10000" step="100" style="width:110px">
+          </div>
+          <div class="logBox" id="logBox">Готово. Плавне сканування без ривків і без різких кубиків.</div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <div class="modalBackdrop" id="modalBackdrop">
+    <div class="modalCard">
+      <h3 id="modalTitle">Повідомлення</h3>
+      <p id="modalText"></p>
+      <div class="modalFoot"><button class="primary" id="modalOkBtn">Гаразд</button></div>
+    </div>
+  </div>
+
+  <div class="modalBackdrop" id="paletteBackdrop">
+    <div class="modalCard">
+      <h3>Плавна шкала кольорів (0–100+ см)</h3>
+      <p>Кольори на карті плавно перетікають від червоного (близько) до зеленого/синього/фіолетового (далеко).</p>
+      <div class="legendGrid" id="legendGrid"></div>
+      <div class="modalFoot"><button class="primary" id="paletteCloseBtn">Закрити</button></div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // A = PAN (left/right), B = TILT (up/down), C = FIRE
+  const PORT_A = 0x01, PORT_B = 0x02, PORT_C = 0x04;
+  const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
+
+  const OP_SOUND = 0x94;
+  const OP_INPUT_DEVICE = 0x99;
+  const OP_OUTPUT_STOP = 0xA3;
+  const OP_OUTPUT_POWER = 0xA4;
+  const OP_OUTPUT_START = 0xA6;
+  const OP_OUTPUT_CLR_COUNT = 0xB2;
+  const INPUT_READY_SI = 0x1D;
+
+  const $ = (id) => document.getElementById(id);
+  const settingIds = [
+    'sensorMode','sensorPort','roomZoom','scanRows','scanSpeed','pollToggle','trackMotion',
+    'autoFireOnTrack','triggerCm','deltaThreshold','freePan360','minA','maxA','minB','maxB',
+    'kickA','speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','fireCooldownMs'
+  ];
+
+  // Smooth HSL color interpolation for distance (0..100+ cm)
+  function colorForCm(cm, alpha = 1) {
+    if (!Number.isFinite(cm) || cm < 0) return `rgba(15,23,42,${alpha * 0.35})`;
+    const t = Math.max(0, Math.min(1, cm / 100));
+    const hue = Math.round(t * 270); // 0=red -> 120=green -> 200=cyan -> 270=violet
+    return `hsla(${hue}, 95%, 56%, ${alpha})`;
+  }
+
+  function buildLegend() {
+    const grid = $('legendGrid');
+    grid.innerHTML = '';
+    for (let cm = 0; cm <= 100; cm += 5) {
+      const label = cm < 100 ? `${cm}–${cm + 5} см` : '100+ см';
+      const item = document.createElement('div');
+      item.className = 'legItem';
+      item.innerHTML = `<span class="legSwatch" style="background:${colorForCm(cm)}"></span><span>${label}</span>`;
+      grid.appendChild(item);
+    }
+  }
+
+  // Tabs
+  document.querySelectorAll('.tabBtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabBtn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tabPane').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      $(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Modals
+  function showModal(title, text) {
+    $('modalTitle').textContent = title;
+    $('modalText').textContent = text;
+    $('modalBackdrop').classList.add('open');
+  }
+  $('modalOkBtn').addEventListener('click', () => $('modalBackdrop').classList.remove('open'));
+  $('paletteBtn').addEventListener('click', () => $('paletteBackdrop').classList.add('open'));
+  $('paletteCloseBtn').addEventListener('click', () => $('paletteBackdrop').classList.remove('open'));
+  $('paletteBackdrop').addEventListener('click', (e) => { if (e.target === $('paletteBackdrop')) $('paletteBackdrop').classList.remove('open'); });
+
+  function log(msg) {
+    const box = $('logBox');
+    const time = new Date().toLocaleTimeString('uk-UA', { hour12: false });
+    box.textContent = `[${time}] ${msg}\n` + box.textContent.slice(0, 4000);
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const normalize360 = (deg) => ((deg + 180) % 360 + 360) % 360 - 180;
+  function shortestAngleDiff(target, current) {
+    if (!$('freePan360').checked) return target - current;
+    return ((target - current + 540) % 360) - 180;
+  }
+  const lc1 = (val) => [0x81, clamp(Math.round(val), -100, 100) & 0xFF];
+  const lc2 = (val) => { const v = Math.round(val); return [0x82, v & 0xFF, (v >> 8) & 0xFF]; };
+
+  // State
+  let port = null, writer = null, reader = null, readLoopRunning = false, isConnected = false;
+  let rxBuffer = new Uint8Array(0);
+  let pendingReplies = new Map();
+  let msgCounter = 1;
+  let btQueue = Promise.resolve();
+
+  let pollTimer = null, servoTimer = null;
+  let mouseEnabled = false, isFiring = false, isCalibrating = false, isScanning = false;
+  let lastSensorVal = null, smoothedSensorVal = null, lastAutoFireAt = 0;
+
+  const pos = { A: 0, B: 0, C: 0 };
+  const jogSpeed = { A: 0, B: 0, C: 0 };
+  const lastPower = { A: null, B: null, C: null };
+  let targetPan = 0, targetTilt = 0, lastTime = performance.now();
+  let roomPoints = [], demoSeed = 1;
+
+  // --- RX LOOP & BT QUEUE ---
+  function appendBytes(chunk) {
+    const merged = new Uint8Array(rxBuffer.length + chunk.length);
+    merged.set(rxBuffer, 0);
+    merged.set(chunk, rxBuffer.length);
+    rxBuffer = merged;
+  }
+
+  function processRxBuffer() {
+    while (rxBuffer.length >= 2) {
+      const frameLen = rxBuffer[0] | (rxBuffer[1] << 8);
+      if (frameLen < 3 || frameLen > 1024) { rxBuffer = rxBuffer.slice(1); continue; }
+      const totalLen = frameLen + 2;
+      if (rxBuffer.length < totalLen) break;
+      const frame = rxBuffer.slice(0, totalLen);
+      rxBuffer = rxBuffer.slice(totalLen);
+      const id = frame[2] | (frame[3] << 8);
+      const pending = pendingReplies.get(id);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingReplies.delete(id);
+        pending.resolve(frame);
+      }
+    }
+  }
+
+  async function startReadLoop() {
+    if (!port || !port.readable) return;
+    readLoopRunning = true;
+    reader = port.readable.getReader();
+    try {
+      while (readLoopRunning) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && value.length) { appendBytes(value); processRxBuffer(); }
+      }
+    } catch (err) {
+      if (readLoopRunning) log('RX помилка: ' + err.message);
+    } finally {
+      try { reader.releaseLock(); } catch {}
+      reader = null;
+    }
+  }
+
+  function enqueueBt(fn) {
+    btQueue = btQueue.then(fn, fn);
+    return btQueue;
+  }
+
+  function sendNoReply(bytecode) {
+    if (!writer || !isConnected) return Promise.resolve();
+    return enqueueBt(async () => {
+      const id = (msgCounter = (msgCounter + 1) & 0xFFFF) || 1;
+      const body = [id & 0xFF, (id >> 8) & 0xFF, 0x80, 0x00, 0x00, ...bytecode];
+      const pkt = new Uint8Array(body.length + 2);
+      pkt[0] = body.length & 0xFF; pkt[1] = (body.length >> 8) & 0xFF;
+      pkt.set(body, 2);
+      await writer.write(pkt);
+    });
+  }
+
+  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 360) {
+    if (!writer || !isConnected) return Promise.resolve(null);
+    return enqueueBt(async () => {
+      const id = (msgCounter = (msgCounter + 1) & 0xFFFF) || 1;
+      const body = [id & 0xFF, (id >> 8) & 0xFF, 0x00, globalBytes & 0xFF, 0x00, ...bytecode];
+      const pkt = new Uint8Array(body.length + 2);
+      pkt[0] = body.length & 0xFF; pkt[1] = (body.length >> 8) & 0xFF;
+      pkt.set(body, 2);
+      const replyPromise = new Promise((resolve) => {
+        const timer = setTimeout(() => { pendingReplies.delete(id); resolve(null); }, timeoutMs);
+        pendingReplies.set(id, { resolve, timer });
+      });
+      await writer.write(pkt);
+      return replyPromise;
+    });
+  }
+
+  // --- SENSOR ---
+  async function readSensorValue() {
+    const mode = $('sensorMode').value;
+    if (mode === 'demo') {
+      const val = clamp(36 + Math.sin(Date.now() / 600 + demoSeed) * 26, 4, 96);
+      handleSensorReading(val, 'см');
+      return val;
+    }
+    if (!isConnected) return null;
+
+    const sensorPort = parseInt($('sensorPort').value, 10) || 0;
+    const devType = mode === 'us_cm' ? 0x1E : mode === 'ir_prox' ? 0x21 : 0x20;
+    const frame = await sendWithReply([OP_INPUT_DEVICE, INPUT_READY_SI, 0x00, sensorPort, devType, 0x00, 0x01, 0x60], 4, 360);
+    if (!frame || frame.length < 9 || frame[4] !== 0x02) return null;
+
+    const view = new DataView(frame.buffer, frame.byteOffset + 5, 4);
+    const val = view.getFloat32(0, true);
+    if (!Number.isFinite(val)) return null;
+
+    const unit = mode === 'gyro_angle' ? '°' : mode === 'ir_prox' ? '%' : 'см';
+    handleSensorReading(val, unit);
+    return val;
+  }
+
+  function handleSensorReading(val, unit) {
+    // Exponential smoothing for buttery live readout
+    if (smoothedSensorVal === null) smoothedSensorVal = val;
+    else smoothedSensorVal = smoothedSensorVal * 0.65 + val * 0.35;
+
+    const out = $('sensorReadout'), bar = $('liveBar'), badge = $('trackerBadge');
+    const col = unit === 'см' ? colorForCm(val) : (val < 40 ? '#00e676' : '#38e2ff');
+
+    if (unit === 'см' && (val >= 255 || val < 0)) {
+      out.textContent = 'Датчик: > 255 см';
+      out.style.color = colorForCm(255);
+      bar.style.width = '100%';
+      bar.style.backgroundColor = colorForCm(255);
+    } else {
+      out.textContent = `Датчик: ${smoothedSensorVal.toFixed(1)} ${unit}`;
+      out.style.color = col;
+      const pct = unit === '°' ? clamp(Math.abs(val) / 180 * 100, 2, 100) : clamp(val, 2, 100);
+      bar.style.width = `${pct}%`;
+      bar.style.backgroundColor = col;
+    }
+
+    if (!$('trackMotion').checked) {
+      badge.textContent = 'Стеження: ВИМК';
+      badge.classList.remove('alert');
+      $('stage').classList.remove('locked');
+      lastSensorVal = val;
+      return;
+    }
+
+    const delta = lastSensorVal !== null ? Math.abs(val - lastSensorVal) : 0;
+    const trigger = Number($('triggerCm').value) || 45;
+    const deltaThr = Number($('deltaThreshold').value) || 8;
+    const inRange = unit === '°' ? Math.abs(val) >= trigger : (val > 0 && val <= trigger);
+    const moved = delta >= deltaThr;
+
+    if (inRange || moved) {
+      badge.textContent = `ЦІЛЬ! ${val.toFixed(0)}${unit} (Δ${delta.toFixed(0)})`;
+      badge.classList.add('alert');
+      $('stage').classList.add('locked');
+      if ($('autoFireOnTrack').checked && isConnected && !isFiring && !isScanning) {
+        const cooldown = Number($('fireCooldownMs').value) || 1500;
+        if (Date.now() - lastAutoFireAt >= cooldown) {
+          lastAutoFireAt = Date.now();
+          log(`Авто-залп: ${val.toFixed(1)}${unit} (Δ${delta.toFixed(1)})`);
+          void fireShot();
+        }
+      }
+    } else {
+      badge.textContent = `Стеження: ок (Δ${delta.toFixed(0)})`;
+      badge.classList.remove('alert');
+      $('stage').classList.remove('locked');
+    }
+    lastSensorVal = val;
+  }
+
+  // --- MOTORS ---
+  function motorDir(key, signedPower) {
+    const rev = key === 'A' ? $('revA').checked : key === 'B' ? $('revB').checked : false;
+    return rev ? -signedPower : signedPower;
+  }
+
+  async function setMotorPower(key, mask, signedPower, force = false) {
+    const pwr = clamp(Math.round(motorDir(key, signedPower)), -100, 100);
+    if (!force && lastPower[key] === pwr) return;
+    lastPower[key] = pwr;
+    if (pwr === 0) await sendNoReply([OP_OUTPUT_STOP, 0x00, mask, 0x01]);
+    else await sendNoReply([OP_OUTPUT_POWER, 0x00, mask, ...lc1(pwr), OP_OUTPUT_START, 0x00, mask]);
+  }
+
+  async function stopAll(brake = 1) {
+    jogSpeed.A = jogSpeed.B = jogSpeed.C = 0;
+    lastPower.A = lastPower.B = lastPower.C = 0;
+    $('jogA').value = $('jogB').value = $('jogC').value = 0;
+    $('jogALabel').textContent = $('jogBLabel').textContent = $('jogCLabel').textContent = '0%';
+    await sendNoReply([OP_OUTPUT_STOP, 0x00, MOTOR_MASK_ALL, brake ? 0x01 : 0x00]);
+  }
+
+  async function testSound() {
+    if (!isConnected) return;
+    await sendNoReply([OP_SOUND, 0x01, ...lc1(60), ...lc2(740), ...lc2(200)]);
+    log('Тестовий звук відправлено.');
+  }
+
+  async function fireShot() {
+    if (!isConnected || isFiring) return;
+    isFiring = true; $('fireBtn').disabled = true; $('stage').classList.add('firing');
+    try {
+      const turnDeg = clamp(Math.abs((Number($('cTurns').value) || 1) * 360), 1, 2160);
+      const powerMag = clamp(Number($('cSpeed').value) || 100, 20, 100);
+      const durationMs = Math.max(180, Math.round((turnDeg / (powerMag * 3.5)) * 1000));
+      await setMotorPower('C', PORT_C, powerMag, true);
+      await new Promise(r => setTimeout(r, durationMs));
+      await setMotorPower('C', PORT_C, 0, true);
+      pos.C += turnDeg; updateUI();
+      log(`Залп C: ${powerMag}%, ~${Math.round(turnDeg)}°.`);
+    } finally {
+      isFiring = false; $('stage').classList.remove('firing');
+      if (isConnected) $('fireBtn').disabled = false;
+    }
+  }
+
+  // --- SMOOTH CONTINUOUS HEATMAP (NO HARD BLOCKS) ---
+  function clearHeatCanvas() {
+    const canvas = $('heatCanvas'), ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    roomPoints = [];
+    drawRoomTopDown();
+  }
+
+  function paintSmoothBlob(nx, ny, distCm) {
+    const canvas = $('heatCanvas'), ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const x = clamp(nx, 0, 1) * w;
+    const y = clamp(ny, 0, 1) * h;
+    const radius = Math.max(58, h / (Number($('scanRows').value) || 7) * 1.15);
+
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    grad.addColorStop(0, colorForCm(distCm, 0.72));
+    grad.addColorStop(0.55, colorForCm(distCm, 0.34));
+    grad.addColorStop(1, colorForCm(distCm, 0));
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function getRoomMaxCm() {
+    const zoom = $('roomZoom').value;
+    if (zoom !== 'auto') return Number(zoom) || 100;
+    const vals = roomPoints.map(p => p.dist).filter(v => Number.isFinite(v) && v > 0);
+    if (!vals.length) return 60;
+    const maxV = Math.max(...vals);
+    if (maxV <= 35) return 40;
+    if (maxV <= 65) return 75;
+    if (maxV <= 120) return 130;
+    return 255;
+  }
+
+  function drawRoomTopDown() {
+    const canvas = $('roomCanvas'), ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const maxCm = getRoomMaxCm();
+    const stepCm = maxCm <= 50 ? 5 : maxCm <= 130 ? 15 : 35;
+    $('roomScaleLabel').textContent = `Масштаб 0–${maxCm} см • кільця кожні ${stepCm} см`;
+
+    const cx = w / 2, cy = h - 24;
+    const maxR = Math.min(w * 0.45, h - 40);
+
+    ctx.strokeStyle = '#1b2d42'; ctx.lineWidth = 1; ctx.font = '11px ui-monospace, monospace';
+    for (let d = stepCm; d <= maxCm; d += stepCm) {
+      const r = (d / maxCm) * maxR;
+      ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 0, false); ctx.stroke();
+      ctx.fillStyle = '#7ea0bf'; ctx.fillText(`${d}см`, cx + 6, cy - r + 13);
+    }
+
+    ctx.fillStyle = '#38e2ff';
+    ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
+
+    if (roomPoints.length < 2) {
+      ctx.fillStyle = '#647b93'; ctx.font = '13px Inter,sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Під час плавного сканування тут з\'явиться плавний контур', cx, h / 2 - 8);
+      return;
+    }
+
+    const sorted = [...roomPoints].sort((a, b) => a.angle - b.angle);
+    const pts = sorted.map(pt => {
+      const rad = ((pt.angle - 90) * Math.PI) / 180;
+      const r = clamp(pt.dist / maxCm, 0.04, 1.05) * maxR;
+      return { x: cx + Math.cos(rad) * r, y: cy + Math.sin(rad) * r, dist: pt.dist };
+    });
+
+    // Smooth quadratic curve contour
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2;
+      const my = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+    ctx.strokeStyle = '#38e2ff'; ctx.lineWidth = 2.4; ctx.stroke();
+
+    // Soft colored dots along the curve
+    for (let i = 0; i < pts.length; i += Math.max(1, Math.floor(pts.length / 24))) {
+      const p = pts[i];
+      ctx.fillStyle = colorForCm(p.dist);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // --- SMOOTH CONTINUOUS SCAN (NO JERKY STOP-AND-GO) ---
+  async function scanXY() {
+    if (isScanning || isFiring) return;
+    isScanning = true; mouseEnabled = false;
+    demoSeed = (demoSeed + 1) % 10000;
+    clearHeatCanvas(); setButtons();
+
+    const mode = $('sensorMode').value;
+    const minA = Number($('minA').value), maxA = Number($('maxA').value);
+    const minB = Number($('minB').value), maxB = Number($('maxB').value);
+    const rows = Number($('scanRows').value) || 7;
+    const scanSpd = clamp(Number($('scanSpeed').value) || 40, 15, 80);
+    const sweepMs = Math.round(clamp(2200 * (45 / scanSpd), 1000, 5000));
+    const tiltStepMs = Math.round(clamp(320 * (45 / scanSpd), 180, 650));
+
+    try {
+      $('stageLabel').textContent = 'SMOOTH SCANNING...';
+      log(`Плавне сканування: ${rows} проходів, швидкість ${scanSpd}% (${mode}).`);
+      let liveCount = 0;
+
+      for (let r = 0; r < rows; r++) {
+        if (!isScanning) return;
+        const leftToRight = r % 2 === 0;
+        const ny = rows === 1 ? 0.5 : r / (rows - 1);
+        const goalB = maxB - ny * (maxB - minB);
+
+        // Smooth tilt transition between rows
+        if (r > 0) {
+          if (isConnected) {
+            await setMotorPower('B', PORT_B, -scanSpd, true);
+            await new Promise(res => setTimeout(res, tiltStepMs));
+            await setMotorPower('B', PORT_B, 0, true);
+          } else {
+            await new Promise(res => setTimeout(res, 120));
+          }
+        }
+
+        // Start continuous horizontal sweep (NO stopping per point!)
+        if (isConnected) await setMotorPower('A', PORT_A, leftToRight ? scanSpd : -scanSpd, true);
+
+        const rowStart = performance.now();
+        while (performance.now() - rowStart < sweepMs) {
+          if (!isScanning) return;
+          const progress = clamp((performance.now() - rowStart) / sweepMs, 0, 1);
+          const nx = leftToRight ? progress : 1 - progress;
+          const goalA = minA + nx * (maxA - minA);
+
+          pos.A = normalize360(goalA);
+          pos.B = goalB;
+
+          const rect = $('stage').getBoundingClientRect();
+          $('reticle').style.left = `${(nx * rect.width).toFixed(1)}px`;
+          $('reticle').style.top = `${(ny * rect.height).toFixed(1)}px`;
+
+          let dist = null;
+          if (mode === 'demo') {
+            dist = clamp(18 + Math.sin(nx * Math.PI * 2 + demoSeed) * 18 + Math.cos(ny * Math.PI) * 10, 4, 95);
+            handleSensorReading(dist, 'см');
+            await new Promise(res => setTimeout(res, 45));
+          } else {
+            const v = await readSensorValue();
+            if (v !== null && v >= 0 && v < 255) { dist = v; liveCount++; }
+            await new Promise(res => setTimeout(res, 35));
+          }
+
+          if (dist !== null) {
+            paintSmoothBlob(nx, ny, dist);
+            if (r === Math.floor(rows / 2)) {
+              roomPoints.push({ angle: goalA, dist });
+              drawRoomTopDown();
+            }
+          }
+          updateUI();
+        }
+
+        if (isConnected) await setMotorPower('A', PORT_A, 0, true);
+      }
+
+      $('stageLabel').textContent = 'SMOOTH SCAN COMPLETE';
+      log(`Плавне сканування завершено. Замірів з датчика: ${liveCount}.`);
+    } finally {
+      if (isConnected) await stopAll(1);
+      isScanning = false; setButtons();
+    }
+  }
+
+  async function runCalibration() {
+    if (!isConnected || isCalibrating) return;
+    isCalibrating = true; mouseEnabled = false; setButtons();
+    try {
+      await setMotorPower('A', PORT_A, 55, true);
+      await new Promise(r => setTimeout(r, 450));
+      await setMotorPower('A', PORT_A, 0, true);
+
+      await setMotorPower('B', PORT_B, 50, true);
+      await new Promise(r => setTimeout(r, 450));
+      await setMotorPower('B', PORT_B, -50, true);
+      await new Promise(r => setTimeout(r, 450));
+      await setMotorPower('B', PORT_B, 0, true);
+      log('Плавний тест A+B завершено.');
+    } finally {
+      await stopAll(1);
+      isCalibrating = false; setButtons();
+    }
+  }
+
+  function bindJog(key, mask) {
+    const slider = $('jog' + key), label = $('jog' + key + 'Label');
+    const apply = async () => {
+      const val = isConnected ? Number(slider.value) : 0;
+      jogSpeed[key] = val; label.textContent = `${val}%`;
+      if (!isConnected) return;
+      mouseEnabled = false; setButtons();
+      let out = val;
+      if (key === 'A' && val !== 0 && Math.abs(val) < (Number($('kickA').value) || 70)) {
+        out = Math.sign(val) * (Number($('kickA').value) || 70);
+      }
+      await setMotorPower(key, mask, out, true);
+    };
+    const release = async () => {
+      slider.value = 0; jogSpeed[key] = 0; label.textContent = '0%';
+      if (!isConnected) return;
+      await setMotorPower(key, mask, 0, true);
+    };
+    slider.addEventListener('input', () => void apply());
+    slider.addEventListener('change', () => void release());
+    slider.addEventListener('pointerup', () => void release());
+    slider.addEventListener('pointercancel', () => void release());
+  }
+  bindJog('A', PORT_A); bindJog('B', PORT_B); bindJog('C', PORT_C);
+
+  async function servoLoop() {
+    const now = performance.now();
+    const dt = Math.min(0.15, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (jogSpeed.A !== 0) pos.A = normalize360(pos.A + jogSpeed.A * 3.5 * dt);
+    if (jogSpeed.B !== 0) pos.B += jogSpeed.B * 3.5 * dt;
+    if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.5 * dt;
+
+    if (mouseEnabled && isConnected && writer && !isCalibrating && !isScanning) {
+      const maxSpd = Number($('speed').value) || 90;
+      const kick = Number($('kickA').value) || 70;
+      const errA = shortestAngleDiff(targetPan, pos.A);
+      const errB = targetTilt - pos.B;
+
+      let pwrA = Math.abs(errA) > 6 ? clamp(Math.round(errA * 1.8), -maxSpd, maxSpd) : 0;
+      if (pwrA !== 0 && Math.abs(pwrA) < kick) pwrA = Math.sign(pwrA) * kick;
+
+      let pwrB = Math.abs(errB) > 5 ? clamp(Math.round(errB * 1.6), -maxSpd, maxSpd) : 0;
+      if (pwrB !== 0 && Math.abs(pwrB) < 45) pwrB = Math.sign(pwrB) * 45;
+
+      await setMotorPower('A', PORT_A, pwrA);
+      await setMotorPower('B', PORT_B, pwrB);
+      pos.A = normalize360(pos.A + pwrA * 3.5 * dt);
+      pos.B += pwrB * 3.5 * dt;
+    }
+    updateUI();
+  }
+
+  function updateUI() {
+    $('posA').textContent = `${Math.round(pos.A)}°`;
+    $('posB').textContent = `${Math.round(pos.B)}°`;
+    $('posC').textContent = `${Math.round(pos.C)}°`;
+    $('posCTurns').textContent = `${(pos.C / 360).toFixed(2)} об.`;
+    $('targetAVal').textContent = `${Math.round(targetPan)}°`;
+    $('targetBVal').textContent = `${Math.round(targetTilt)}°`;
+  }
+
+  function setStatus(text, on = false) {
+    $('statusText').textContent = text;
+    $('statusDot').classList.toggle('on', on);
+  }
+
+  function setButtons() {
+    const dis = !isConnected, busy = isCalibrating || isScanning;
+    $('connectBtn').textContent = isConnected ? "Від'єднати EV3" : 'Підключити EV3';
+    $('calibBtn').disabled = dis || busy;
+    $('scanBtn').disabled = busy;
+    $('readSensorBtn').disabled = (dis && $('sensorMode').value !== 'demo') || busy;
+    $('soundBtn').disabled = dis;
+    $('enableBtn').disabled = dis || busy;
+    $('fireBtn').disabled = dis || isFiring || busy;
+    $('stopBtn').disabled = dis;
+    $('zeroAllBtn').disabled = dis || busy;
+    $('jogA').disabled = $('jogB').disabled = $('jogC').disabled = dis || busy;
+    document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis || busy);
+    $('enableBtn').textContent = mouseEnabled ? 'Мишка: ВКЛ' : 'Мишка: ВИМК';
+    $('enableBtn').classList.toggle('primary', mouseEnabled);
+  }
+
+  async function emergencyStop(msg = 'Зупинено') {
+    mouseEnabled = isCalibrating = isScanning = false;
+    try { await stopAll(1); } catch {}
+    setStatus(msg, isConnected);
+    setButtons();
+    log(msg);
+  }
+
+  async function connectEV3() {
+    if (!('serial' in navigator)) {
+      showModal('Web Serial недоступний', 'Відкрий цей файл у Google Chrome або Microsoft Edge.');
+      return;
+    }
+    try {
+      setStatus('Вибір порту EV3…');
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      rxBuffer = new Uint8Array(0);
+      pendingReplies.clear();
+      isConnected = true;
+
+      void startReadLoop();
+      await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
+      await stopAll(1);
+      await testSound();
+
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(() => {
+        if ($('pollToggle').checked && !isScanning && (isConnected || $('sensorMode').value === 'demo')) {
+          void readSensorValue();
+        }
+      }, 220);
+
+      if (servoTimer) clearInterval(servoTimer);
+      servoTimer = setInterval(() => void servoLoop(), 140);
+
+      setStatus('EV3 підключено', true);
+      setButtons();
+      log('EV3 підключено (плавне сканування готове).');
+    } catch (err) {
+      isConnected = false;
+      setStatus('Помилка підключення');
+      setButtons();
+      log('Помилка: ' + err.message);
+    }
+  }
+
+  async function disconnectEV3() {
+    readLoopRunning = false;
+    clearInterval(pollTimer); pollTimer = null;
+    clearInterval(servoTimer); servoTimer = null;
+    await emergencyStop('EV3 від’єднано');
+    isConnected = false;
+    pendingReplies.forEach(p => { clearTimeout(p.timer); p.resolve(null); });
+    pendingReplies.clear();
+    try {
+      if (reader) { await reader.cancel(); reader.releaseLock(); reader = null; }
+      if (writer) { writer.releaseLock(); writer = null; }
+      if (port) { await port.close(); port = null; }
+    } catch {}
+    $('sensorReadout').textContent = 'Датчик: --- см';
+    $('liveBar').style.width = '0%';
+    smoothedSensorVal = null;
+    setStatus('Не підключено');
+    setButtons();
+  }
+
+  function saveSettings() {
+    const data = {};
+    settingIds.forEach(id => { const el = $(id); data[id] = el.type === 'checkbox' ? el.checked : el.value; });
+    try { localStorage.setItem('ev3_turret_v3', JSON.stringify(data)); } catch {}
+    $('kickALabel').textContent = `${$('kickA').value}%`;
+    $('speedLabel').textContent = `${$('speed').value}%`;
+    $('scanSpeedLabel').textContent = `${$('scanSpeed').value}%`;
+  }
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem('ev3_turret_v3');
+      if (raw) {
+        const data = JSON.parse(raw);
+        settingIds.forEach(id => {
+          if (data[id] !== undefined) {
+            const el = $(id);
+            if (el.type === 'checkbox') el.checked = Boolean(data[id]);
+            else el.value = data[id];
+          }
+        });
+      }
+    } catch {}
+    $('kickALabel').textContent = `${$('kickA').value}%`;
+    $('speedLabel').textContent = `${$('speed').value}%`;
+    $('scanSpeedLabel').textContent = `${$('scanSpeed').value}%`;
+  }
+
+  settingIds.forEach(id => {
+    $(id).addEventListener('change', () => {
+      saveSettings();
+      if (id === 'roomZoom') drawRoomTopDown();
+      if (id === 'sensorMode') setButtons();
+    });
+    $(id).addEventListener('input', saveSettings);
+  });
+
+  document.querySelectorAll('[data-grab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const el = $(btn.dataset.target);
+      if (el) { el.value = Math.round(pos[btn.dataset.grab]); saveSettings(); }
+    });
+  });
+
+  $('connectBtn').addEventListener('click', () => isConnected ? void disconnectEV3() : void connectEV3());
+  $('calibBtn').addEventListener('click', () => void runCalibration());
+  $('scanBtn').addEventListener('click', () => void scanXY());
+  $('readSensorBtn').addEventListener('click', async () => {
+    const v = await readSensorValue();
+    log(v !== null ? `Датчик: ${v.toFixed(1)}` : 'Датчик не відповів');
+  });
+  $('clearMapBtn').addEventListener('click', clearHeatCanvas);
+  $('soundBtn').addEventListener('click', () => void testSound());
+  $('stopBtn').addEventListener('click', () => void emergencyStop('Аварійна зупинка'));
+  $('fireBtn').addEventListener('click', () => void fireShot());
+  $('zeroAllBtn').addEventListener('click', async () => {
+    pos.A = pos.B = pos.C = 0; targetPan = targetTilt = 0;
+    if (isConnected) await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
+    updateUI(); log('Лічильники скинуто в 0°.');
+  });
+
+  $('enableBtn').addEventListener('click', async () => {
+    if (!isConnected) return;
+    mouseEnabled = !mouseEnabled;
+    if (mouseEnabled) {
+      await stopAll(1); lastPower.A = lastPower.B = null;
+      targetPan = pos.A; targetTilt = pos.B;
+      setStatus('Мишка активна', true);
+    } else await emergencyStop('Мишку вимкнено');
+    setButtons();
+  });
+
+  $('stage').addEventListener('pointermove', (e) => {
+    if (!mouseEnabled) return;
+    const rect = $('stage').getBoundingClientRect();
+    const px = clamp(e.clientX - rect.left, 0, rect.width);
+    const py = clamp(e.clientY - rect.top, 0, rect.height);
+    $('reticle').style.left = `${px}px`;
+    $('reticle').style.top = `${py}px`;
+    let nx = px / rect.width, ny = py / rect.height;
+    if ($('reverseX').checked) nx = 1 - nx;
+    if (!$('reverseY').checked) ny = 1 - ny;
+    targetPan = Number($('minA').value) + nx * (Number($('maxA').value) - Number($('minA').value));
+    targetTilt = Number($('minB').value) + ny * (Number($('maxB').value) - Number($('minB').value));
+  });
+
+  $('stage').addEventListener('mousedown', (e) => {
+    if (e.button === 0 && isConnected && !isCalibrating && !isScanning) {
+      e.preventDefault();
+      void fireShot();
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') void emergencyStop('STOP — ESC');
+    else if (e.code === 'Space' && isConnected && document.activeElement.tagName !== 'INPUT') {
+      e.preventDefault();
+      void fireShot();
+    }
+  });
+
+  buildLegend();
+  loadSettings();
+  clearHeatCanvas();
+  setButtons();
+})();
+</script>
+</body>
+</html>
