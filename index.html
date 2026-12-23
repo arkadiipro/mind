@@ -918,4 +918,59 @@
   document.querySelectorAll('[data-grab]').forEach(b => b.addEventListener('click', () => { $(b.dataset.target).value = Math.round(pos[b.dataset.grab]); saveSettings(); }));
   $('connectBtn').addEventListener('click', () => isConnected ? void disconnectEV3() : void connectEV3());
   $('calibBtn').addEventListener('click', () => void runCalibration());
- 
+  $('scanBtn').addEventListener('click', () => void scanXY());
+  $('readSensorBtn').addEventListener('click', async () => { const v = await readSensorValue(); log(v !== null ? `Датчик: ${v.toFixed(1)}` : 'Немає відповіді'); });
+  $('clearMapBtn').addEventListener('click', clearHeatCanvas);
+  $('soundBtn').addEventListener('click', () => void testSound());
+  $('stopBtn').addEventListener('click', () => void emergencyStop('STOP'));
+  $('fireBtn').addEventListener('click', () => void fireShot());
+  $('resetSettingsBtn').addEventListener('click', resetSettings);
+  $('zeroAllBtn').addEventListener('click', async () => {
+    pos.A = pos.B = pos.C = 0;
+    targetPan = targetTilt = 0;
+    rawTargetPan = rawTargetTilt = 0;
+    if (isConnected) await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
+    updateUI();
+  });
+
+  $('enableBtn').addEventListener('click', async () => {
+    if (!isConnected) return;
+    mouseEnabled = !mouseEnabled; mouseHasMoved = false;
+    if (mouseEnabled) {
+      await stopAll(1);
+      lastPower.A = lastPower.B = null;
+      targetPan = rawTargetPan = pos.A;
+      targetTilt = rawTargetTilt = pos.B;
+      setStatus('Мишка активна', true);
+    } else {
+      await emergencyStop('Мишку вимкнено');
+    }
+    setButtons();
+  });
+
+  $('stage').addEventListener('pointermove', (e) => {
+    if (!mouseEnabled || isScanning) return;
+    const rect = $('stage').getBoundingClientRect();
+    const px = clamp(e.clientX - rect.left, 0, rect.width);
+    const py = clamp(e.clientY - rect.top, 0, rect.height);
+    $('reticle').style.left = `${px}px`;
+    $('reticle').style.top = `${py}px`;
+    let nx = px / rect.width, ny = py / rect.height;
+    if ($('reverseX').checked) nx = 1 - nx;
+    if (!$('reverseY').checked) ny = 1 - ny;
+    const minA = Number($('minA').value), maxA = Number($('maxA').value);
+    const minB = Number($('minB').value), maxB = Number($('maxB').value);
+    rawTargetPan = clamp(minA + nx*(maxA - minA), minA, maxA);
+    rawTargetTilt = clamp(minB + ny*(maxB - minB), minB, maxB);
+    mouseHasMoved = true;
+  });
+
+  $('stage').addEventListener('mousedown', (e) => { if (e.button === 0 && isConnected && !isCalibrating && !isScanning) { e.preventDefault(); void fireShot(); } });
+  window.addEventListener('keydown', (e) => { if (e.code === 'Escape') void emergencyStop('STOP — ESC'); else if (e.code === 'Space' && isConnected && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); void fireShot(); } });
+
+  buildLegend(); loadSettings(); clearHeatCanvas(); setButtons();
+  log('v9 готова. Налаштування зберігаються у localStorage + cookie.');
+})();
+</script>
+</body>
+</html>
