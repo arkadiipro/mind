@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#070a10">
-  <title>EV3 Turret Control — v8 (Fixed READY_SI bytecode + Sensor + A/B/C)</title>
+  <title>EV3 Turret Control — v9 (Fixed Mouse Oscillation + Cookie Persistence)</title>
   <style>
     :root {
       color-scheme: dark;
@@ -174,8 +174,8 @@
       <div class="brand">
         <div class="logo">EV3</div>
         <div>
-          TURRET BT CONTROL v8
-          <small>ФІКС READY_SI БАЙТКОДУ • ДАТЧИК +6 OFFSET • КАЛІБР ТІЛЬКИ B • A=±180°</small>
+          TURRET BT CONTROL v9
+          <small>ФІКС МИШКІ (без осциляції) • КУКІ + localStorage • КАЛІБР B • A=±180°</small>
         </div>
       </div>
       <div class="headerRight">
@@ -194,6 +194,7 @@
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ (C)</button>
       <button id="zeroAllBtn" disabled>Скинути 0°</button>
       <button class="danger" id="stopBtn" disabled>STOP (ESC)</button>
+      <button class="danger" id="resetSettingsBtn" title="Скинути всі налаштування">↺ Налашт.</button>
     </div>
 
     <section class="motorSliders">
@@ -231,9 +232,9 @@
             <canvas id="heatCanvas" width="960" height="600"></canvas>
             <div class="stageGrid"></div>
             <div class="horizon"></div><div class="vline"></div>
-            <div class="stageLabel" id="stageLabel">READY • v8</div>
+            <div class="stageLabel" id="stageLabel">READY • v9</div>
             <div class="reticle" id="reticle"></div>
-            <div class="stageHint" id="stageHint">Край мишки = межі A/B • під час сканування мишка не втручається</div>
+            <div class="stageHint" id="stageHint">Рухай мишкою по полю — турель плавно слідує • клік = залп C</div>
           </div>
         </div>
         <div class="roomWrap">
@@ -322,14 +323,15 @@
             <div class="field"><label>Мін B (°) <button type="button" class="miniBtn" data-grab="B" data-target="minB">Взяти</button></label><input id="minB" type="number" value="-24"></div>
             <div class="field"><label>Макс B (°) <button type="button" class="miniBtn" data-grab="B" data-target="maxB">Взяти</button></label><input id="maxB" type="number" value="24"></div>
           </div>
-          <div class="controlRow"><label for="kickA">Старт A (поштовх)</label><strong id="kickALabel">70%</strong></div>
-          <input id="kickA" type="range" min="35" max="100" step="5" value="70">
           <div class="controlRow"><label for="speed">Макс. швидкість (мишка)</label><strong id="speedLabel">75%</strong></div>
           <input id="speed" type="range" min="30" max="100" step="5" value="75">
           <div class="controlRow"><label for="revA">Реверс A (X)</label><input id="revA" type="checkbox"></div>
           <div class="controlRow"><label for="revB">Реверс B (Y)</label><input id="revB" type="checkbox"></div>
           <div class="controlRow"><label for="reverseX">Інверт миші X</label><input id="reverseX" type="checkbox"></div>
           <div class="controlRow"><label for="reverseY">Інверт миші Y</label><input id="reverseY" type="checkbox"></div>
+          <div style="margin-top:12px;padding:9px 10px;background:#0a1622;border:1px solid #1e3a52;border-radius:8px;font-size:11px;color:#8ea1b5">
+            <b style="color:#c4dcf2">Порада:</b> якщо турель все одно «перелітає» — зменш <b>Макс. швидкість</b> до 40–50%. Це зменшить розсинхрон між софтом і реальним мотором.
+          </div>
         </div>
 
         <div class="tabPane" id="fireTab">
@@ -338,7 +340,7 @@
             <div class="field"><label for="cSpeed">Потужність C (%)</label><input id="cSpeed" type="number" value="100" min="20" max="100" step="5"></div>
           </div>
           <div class="controlRow"><label for="fireCooldownMs">Пауза авто-залпу (мс)</label><input id="fireCooldownMs" type="number" value="1500" min="400" max="10000" step="100" style="width:110px"></div>
-          <div class="logBox" id="logBox">Готово v8.</div>
+          <div class="logBox" id="logBox">Готово v9.</div>
         </div>
       </aside>
     </div>
@@ -367,12 +369,13 @@
   const PORT_A = 0x01, PORT_B = 0x02, PORT_C = 0x04, MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
   const OP_SOUND = 0x94, OP_INPUT_DEVICE = 0x99, OP_OUTPUT_STOP = 0xA3, OP_OUTPUT_POWER = 0xA4, OP_OUTPUT_START = 0xA6, OP_OUTPUT_CLR_COUNT = 0xB2;
   const INPUT_READY_SI = 0x1D;
+  const LS_KEY = 'ev3_turret_v9';
 
   const $ = (id) => document.getElementById(id);
   const settingIds = [
     'sensorMode','sensorPort','roomZoom','scanRows','scanSpeed','tiltPowerB','pollToggle','trackMotion',
     'autoFireOnTrack','triggerCm','deltaThreshold','freePan360','minA','maxA','minB','maxB',
-    'kickA','speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','fireCooldownMs','debugSensor'
+    'speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','fireCooldownMs','debugSensor'
   ];
 
   const BAND_HEX = [
@@ -380,6 +383,26 @@
     '#00e5ff','#00b0ff','#2979ff','#3d5afe','#651fff','#aa00ff','#d500f9','#f50057','#8d6e63','#90a4ae','#cfd8dc'
   ];
   const BAND_RGB = BAND_HEX.map(h => { const n = parseInt(h.slice(1), 16); return [(n>>16)&255,(n>>8)&255,n&255]; });
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+  // ============= COOKIE HELPERS =============
+  function setCookie(name, value, days = 365) {
+    try {
+      const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString();
+      document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+    } catch (e) { /* cookies blocked */ }
+  }
+  function getCookie(name) {
+    try {
+      const cookies = document.cookie.split('; ');
+      for (const c of cookies) {
+        const eq = c.indexOf('=');
+        if (eq > 0 && c.slice(0, eq) === name) return decodeURIComponent(c.slice(eq + 1));
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
 
   function colorForCm(cm, alpha = 1) {
     if (!Number.isFinite(cm) || cm < 0) return `rgba(15,23,42,${alpha*0.35})`;
@@ -419,7 +442,6 @@
   }
   function hex(bytes) { return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' '); }
 
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const lc1 = (val) => [0x81, clamp(Math.round(val), -100, 100) & 0xFF];
   const lc2 = (val) => { const v = Math.round(val); return [0x82, v & 0xFF, (v >> 8) & 0xFF]; };
 
@@ -432,7 +454,10 @@
   const pos = { A: 0, B: 0, C: 0 };
   const jogSpeed = { A: 0, B: 0, C: 0 };
   const lastPower = { A: null, B: null, C: null };
-  let targetPan = 0, targetTilt = 0, lastTime = performance.now();
+  let targetPan = 0, targetTilt = 0;           // smoothed target (used for control + display)
+  let rawTargetPan = 0, rawTargetTilt = 0;     // mouse raw target (set by pointermove)
+  let lastTime = performance.now();
+  let servoBusy = false;
   let roomPoints = [], demoSeed = 1;
 
   function appendBytes(chunk) {
@@ -489,14 +514,6 @@
     });
   }
 
-  // ============================================================
-  // v8 FIXED: правильный байткод READY_SI
-  //   [0x99, 0x1D, port, type, mode, values(=1), index_L(=0), index_H(=0)]
-  //   Оригинал был: [0x99, 0x1D, 0x00, port, type, 0x00, 0x01, 0x60]
-  //   → порт=IN1 всегда, type=port, mode=type, values=0, index=0x6001
-  //   → EV3 читал несуществующий датчик в несуществующем режиме
-  //   → возвращал мусор / float ≈ 1e38 = «километры»
-  // ============================================================
   async function readSensorValue() {
     const mode = $('sensorMode').value;
     if (mode === 'demo') {
@@ -505,58 +522,28 @@
     }
     if (!isConnected) return null;
     const sPort = parseInt($('sensorPort').value, 10) || 0;
-
-    // Map sensor type → (device type, EV3 mode, unit)
     let devType, ev3Mode, unit;
     if (mode === 'us_cm')       { devType = 0x1D; ev3Mode = 0x00; unit = 'см'; }
     else if (mode === 'ir_prox'){ devType = 0x21; ev3Mode = 0x00; unit = '%';  }
     else /* gyro_angle */       { devType = 0x20; ev3Mode = 0x00; unit = '°';  }
 
-    // *** FIX: правильный байткод ***
     const bytecode = [OP_INPUT_DEVICE, INPUT_READY_SI, sPort, devType, ev3Mode, 0x01, 0x00, 0x00];
-
     const frame = await sendWithReply(bytecode, 4, 400);
     if (!frame) return null;
-
-    if ($('debugSensor').checked) {
-      log(`[sensor] TX ${hex(bytecode)} | RX ${hex(frame)}`);
-    }
-
-    if (frame.length < 10) {
-      log(`[sensor] Короткий фрейм (${frame.length}B): ${hex(frame)}`);
-      return null;
-    }
-    if (frame[4] !== 0x02) {
-      log(`[sensor] Невірний reply type 0x${frame[4].toString(16)}: ${hex(frame)}`);
-      return null;
-    }
-    if (frame[5] !== 0x00) {
-      log(`[sensor] Помилка статусу 0x${frame[5].toString(16)}: ${hex(frame)}`);
-      return null;
-    }
-
-    // Standard offset: float at +6
+    if ($('debugSensor').checked) log(`[sensor] TX ${hex(bytecode)} | RX ${hex(frame)}`);
+    if (frame.length < 10) { log(`[sensor] Короткий фрейм: ${hex(frame)}`); return null; }
+    if (frame[4] !== 0x02) { log(`[sensor] Bad reply type 0x${frame[4].toString(16)}`); return null; }
+    if (frame[5] !== 0x00) { log(`[sensor] Bad status 0x${frame[5].toString(16)}`); return null; }
     const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     let val = dv.getFloat32(6, true);
-
-    // Sanity check для US: допустимо 0..255 (и 255 = "не виявлено")
     if (mode === 'us_cm' && (val < -1 || val > 260)) {
-      log(`[sensor] Значення поза межами: ${val} (raw ${hex(frame)})`);
-      // Спробуємо +7 (деякі прошивки кладуть data_type перед float)
+      log(`[sensor] Поза межами: ${val}`);
       if (frame.length >= 11) {
         const alt = dv.getFloat32(7, true);
-        if (alt >= -1 && alt <= 260) {
-          log(`[sensor] +6=${val.toFixed(1)}, +7=${alt.toFixed(1)} → використовую +7`);
-          val = alt;
-        }
+        if (alt >= -1 && alt <= 260) { log(`[sensor] → використовую +7: ${alt.toFixed(1)}`); val = alt; }
       }
     }
-
-    if (!Number.isFinite(val)) {
-      log(`[sensor] NaN (raw ${hex(frame)})`);
-      return null;
-    }
-
+    if (!Number.isFinite(val)) { log(`[sensor] NaN`); return null; }
     handleSensorReading(val, unit);
     return val;
   }
@@ -736,7 +723,7 @@
     }
   }
 
-  // v8: калибровка ТОЛЬКО мотора B (висота / Y). Мотор A не чіпаємо.
+  // Калибровка ТОЛЬКО мотора B (висота / Y). Мотор A не чіпаємо.
   async function runCalibration() {
     if (!isConnected || isCalibrating) return;
     isCalibrating = true; mouseEnabled = false; mouseHasMoved = false; setButtons();
@@ -759,9 +746,7 @@
       jogSpeed[key] = val; label.textContent = `${val}%`;
       if (!isConnected) return;
       mouseEnabled = false; mouseHasMoved = false; setButtons();
-      let out = val;
-      if (key === 'A' && val !== 0 && Math.abs(val) < (Number($('kickA').value)||70)) out = Math.sign(val)*(Number($('kickA').value)||70);
-      await setMotorPower(key, mask, out, true);
+      await setMotorPower(key, mask, val, true);
     };
     const release = async () => { slider.value = 0; jogSpeed[key] = 0; label.textContent = '0%'; if (isConnected) await setMotorPower(key, mask, 0, true); };
     slider.addEventListener('input', () => void apply());
@@ -771,36 +756,52 @@
   }
   bindJog('A', PORT_A); bindJog('B', PORT_B); bindJog('C', PORT_C);
 
+  // ============================================================
+  // v9: FIXED SERVO LOOP
+  // - servoBusy lock: prevents concurrent execution (was doubling pos.A update rate)
+  // - NO kick: prevents oscillation around target (was making motor bang ±30° every 140ms)
+  // - target smoothing: 0.3 low-pass filter to make motion look smooth on hover jump
+  // - pos tracking factor: 5.0 (was 2.8) — closer to real Large Motor speed
+  // ============================================================
   async function servoLoop() {
-    const now = performance.now(), dt = Math.min(0.15, (now - lastTime)/1000); lastTime = now;
-    const minA = Number($('minA').value), maxA = Number($('maxA').value);
-    const minB = Number($('minB').value), maxB = Number($('maxB').value);
+    if (servoBusy) return;
+    servoBusy = true;
+    try {
+      const now = performance.now();
+      const dt = Math.min(0.3, (now - lastTime) / 1000);
+      lastTime = now;
 
-    if (jogSpeed.A !== 0) pos.A = clamp(pos.A + jogSpeed.A * 3.2 * dt, minA, maxA);
-    if (jogSpeed.B !== 0) pos.B = clamp(pos.B + jogSpeed.B * 3.2 * dt, minB, maxB);
-    if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.2 * dt;
+      const minA = Number($('minA').value), maxA = Number($('maxA').value);
+      const minB = Number($('minB').value), maxB = Number($('maxB').value);
 
-    if (mouseEnabled && mouseHasMoved && isConnected && writer && !isCalibrating && !isScanning) {
-      const clampedTargetA = clamp(targetPan, minA, maxA);
-      const clampedTargetB = clamp(targetTilt, minB, maxB);
-      const errA = clampedTargetA - pos.A;
-      const errB = clampedTargetB - pos.B;
-      const maxSpd = Number($('speed').value) || 75;
-      const kick = Number($('kickA').value) || 70;
+      if (jogSpeed.A !== 0) pos.A = clamp(pos.A + jogSpeed.A * 3.2 * dt, minA, maxA);
+      if (jogSpeed.B !== 0) pos.B = clamp(pos.B + jogSpeed.B * 3.2 * dt, minB, maxB);
+      if (jogSpeed.C !== 0) pos.C += jogSpeed.C * 3.2 * dt;
 
-      let pwrA = Math.abs(errA) > 8 ? clamp(Math.round(errA * 1.4), -maxSpd, maxSpd) : 0;
-      if (pwrA !== 0 && Math.abs(pwrA) < kick) pwrA = Math.sign(pwrA) * kick;
+      if (mouseEnabled && mouseHasMoved && isConnected && writer && !isCalibrating && !isScanning) {
+        // Smooth target toward raw target (low-pass, prevents jump spin)
+        targetPan  = targetPan  + (rawTargetPan  - targetPan)  * 0.3;
+        targetTilt = targetTilt + (rawTargetTilt - targetTilt) * 0.3;
 
-      let pwrB = Math.abs(errB) > 6 ? clamp(Math.round(errB * 1.3), -maxSpd, maxSpd) : 0;
-      if (pwrB !== 0 && Math.abs(pwrB) < 50) pwrB = Math.sign(pwrB) * 50;
+        const errA = targetPan - pos.A;
+        const errB = targetTilt - pos.B;
+        const maxSpd = Number($('speed').value) || 75;
 
-      await setMotorPower('A', PORT_A, pwrA);
-      await setMotorPower('B', PORT_B, pwrB);
+        // Pure proportional — NO kick. Kills oscillation.
+        const pwrA = Math.abs(errA) > 4 ? clamp(Math.round(errA * 1.2), -maxSpd, maxSpd) : 0;
+        const pwrB = Math.abs(errB) > 4 ? clamp(Math.round(errB * 1.2), -maxSpd, maxSpd) : 0;
 
-      if (pwrA !== 0) pos.A = clamp(pos.A + pwrA * 2.8 * dt, minA, maxA);
-      if (pwrB !== 0) pos.B = clamp(pos.B + pwrB * 2.8 * dt, minB, maxB);
+        await setMotorPower('A', PORT_A, pwrA);
+        await setMotorPower('B', PORT_B, pwrB);
+
+        // Position tracking (factor 5.0 ≈ Large Motor speed at 100%)
+        if (pwrA !== 0) pos.A = clamp(pos.A + pwrA * 5.0 * dt, minA, maxA);
+        if (pwrB !== 0) pos.B = clamp(pos.B + pwrB * 5.0 * dt, minB, maxB);
+      }
+      updateUI();
+    } finally {
+      servoBusy = false;
     }
-    updateUI();
   }
 
   function updateUI() {
@@ -844,7 +845,7 @@
       pollTimer = setInterval(() => { if ($('pollToggle').checked && !isScanning && (isConnected || $('sensorMode').value === 'demo')) void readSensorValue(); }, 240);
       if (servoTimer) clearInterval(servoTimer);
       servoTimer = setInterval(() => void servoLoop(), 140);
-      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v8).');
+      setStatus('EV3 підключено', true); setButtons(); log('EV3 підключено (v9).');
     } catch (e) { isConnected = false; setStatus('Помилка'); setButtons(); log(e.message); }
   }
 
@@ -857,61 +858,64 @@
     smoothedSensorVal = null; setStatus('Не підключено'); setButtons();
   }
 
-  const LS_KEY = 'ev3_turret_v8';
+  // ============= SETTINGS PERSISTENCE (localStorage + cookie) =============
   function saveSettings() {
-    const d = {}; settingIds.forEach(id => { const el = $(id); d[id] = el.type === 'checkbox' ? el.checked : el.value; });
-    try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch {}
-    $('kickALabel').textContent = `${$('kickA').value}%`; $('speedLabel').textContent = `${$('speed').value}%`;
-    $('scanSpeedLabel').textContent = `${$('scanSpeed').value}%`; $('tiltPowerBLabel').textContent = `${$('tiltPowerB').value}%`;
+    const d = {};
+    settingIds.forEach(id => {
+      const el = $(id);
+      if (el) d[id] = el.type === 'checkbox' ? el.checked : el.value;
+    });
+    const json = JSON.stringify(d);
+    try { localStorage.setItem(LS_KEY, json); } catch {}
+    try { setCookie(LS_KEY, json, 365); } catch {}
+    $('speedLabel').textContent = `${$('speed').value}%`;
+    $('scanSpeedLabel').textContent = `${$('scanSpeed').value}%`;
+    $('tiltPowerBLabel').textContent = `${$('tiltPowerB').value}%`;
   }
+
   function loadSettings() {
+    let raw = null, source = 'defaults';
     try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) { const d = JSON.parse(raw); settingIds.forEach(id => { if (d[id] !== undefined) { const el = $(id); if (el.type === 'checkbox') el.checked = Boolean(d[id]); else el.value = d[id]; } }); }
+      const ls = localStorage.getItem(LS_KEY);
+      if (ls) { raw = ls; source = 'localStorage'; }
     } catch {}
+    if (!raw) {
+      try {
+        const ck = getCookie(LS_KEY);
+        if (ck) { raw = ck; source = 'cookie'; }
+      } catch {}
+    }
+    if (raw) {
+      try {
+        const d = JSON.parse(raw);
+        settingIds.forEach(id => {
+          if (d[id] !== undefined) {
+            const el = $(id);
+            if (!el) return;
+            if (el.type === 'checkbox') el.checked = Boolean(d[id]);
+            else el.value = d[id];
+          }
+        });
+      } catch (e) { log('Помилка читання налаштувань: ' + e.message); source = 'error'; }
+    }
+    log(`Налаштування завантажено з: ${source}`);
     saveSettings();
   }
 
-  settingIds.forEach(id => { $(id).addEventListener('change', () => { saveSettings(); if (id === 'roomZoom') drawRoomTopDown(); if (id === 'sensorMode') setButtons(); }); $(id).addEventListener('input', saveSettings); });
+  function resetSettings() {
+    if (!confirm('Скинути ВСІ налаштування та перезавантажити сторінку?')) return;
+    try { localStorage.removeItem(LS_KEY); } catch {}
+    try { setCookie(LS_KEY, '', -1); } catch {}
+    location.reload();
+  }
+
+  settingIds.forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('change', () => { saveSettings(); if (id === 'roomZoom') drawRoomTopDown(); if (id === 'sensorMode') setButtons(); });
+    el.addEventListener('input', saveSettings);
+  });
   document.querySelectorAll('[data-grab]').forEach(b => b.addEventListener('click', () => { $(b.dataset.target).value = Math.round(pos[b.dataset.grab]); saveSettings(); }));
   $('connectBtn').addEventListener('click', () => isConnected ? void disconnectEV3() : void connectEV3());
   $('calibBtn').addEventListener('click', () => void runCalibration());
-  $('scanBtn').addEventListener('click', () => void scanXY());
-  $('readSensorBtn').addEventListener('click', async () => { const v = await readSensorValue(); log(v !== null ? `Датчик: ${v.toFixed(1)}` : 'Немає відповіді'); });
-  $('clearMapBtn').addEventListener('click', clearHeatCanvas);
-  $('soundBtn').addEventListener('click', () => void testSound());
-  $('stopBtn').addEventListener('click', () => void emergencyStop('STOP'));
-  $('fireBtn').addEventListener('click', () => void fireShot());
-  $('zeroAllBtn').addEventListener('click', async () => { pos.A = pos.B = pos.C = 0; targetPan = targetTilt = 0; if (isConnected) await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]); updateUI(); });
-
-  $('enableBtn').addEventListener('click', async () => {
-    if (!isConnected) return;
-    mouseEnabled = !mouseEnabled; mouseHasMoved = false;
-    if (mouseEnabled) { await stopAll(1); lastPower.A = lastPower.B = null; targetPan = pos.A; targetTilt = pos.B; setStatus('Мишка активна', true); }
-    else await emergencyStop('Мишку вимкнено');
-    setButtons();
-  });
-
-  $('stage').addEventListener('pointermove', (e) => {
-    if (!mouseEnabled || isScanning) return;
-    const rect = $('stage').getBoundingClientRect();
-    const px = clamp(e.clientX - rect.left, 0, rect.width), py = clamp(e.clientY - rect.top, 0, rect.height);
-    $('reticle').style.left = `${px}px`; $('reticle').style.top = `${py}px`;
-    let nx = px / rect.width, ny = py / rect.height;
-    if ($('reverseX').checked) nx = 1 - nx;
-    if (!$('reverseY').checked) ny = 1 - ny;
-    const minA = Number($('minA').value), maxA = Number($('maxA').value);
-    const minB = Number($('minB').value), maxB = Number($('maxB').value);
-    targetPan = clamp(minA + nx*(maxA - minA), minA, maxA);
-    targetTilt = clamp(minB + ny*(maxB - minB), minB, maxB);
-    mouseHasMoved = true;
-  });
-
-  $('stage').addEventListener('mousedown', (e) => { if (e.button === 0 && isConnected && !isCalibrating && !isScanning) { e.preventDefault(); void fireShot(); } });
-  window.addEventListener('keydown', (e) => { if (e.code === 'Escape') void emergencyStop('STOP — ESC'); else if (e.code === 'Space' && isConnected && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); void fireShot(); } });
-
-  buildLegend(); loadSettings(); clearHeatCanvas(); setButtons();
-})();
-</script>
-</body>
-</html>
+ 
