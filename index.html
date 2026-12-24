@@ -1,22 +1,30 @@
 <!doctype html>
 <!--
   ============================================================================
-  EV3 TURRET CONTROL — v10.2 (Fixed Sensor, Smooth Heatmap Palette & Bugs)
+  EV3 TURRET CONTROL — v10.3
   ============================================================================
-  Один самодостатній HTML-файл. Відкривати у Chrome / Edge (Web Serial API).
+  Нове у v10.3:
+    + Реальні енкодери моторів A, B, C (opOutput_Get_Count 0xB3 за 1 пакет)
+      із прив'язкою офсетів при калібруванні, детекцією застрягання та
+      авто-fallback на симуляцію.
+    + Авто-наведення на найближчу ціль після сканування (пошук мінімуму по
+      згладженій тепловій карті + маркер цілі + кнопка ручного наведення).
+    + Окремі налаштування швидкості A/B та C (°/с на 1%) прямо в інтерфейсі
+      зі збереженням у localStorage / cookie.
+  ============================================================================
 -->
 <html lang="uk">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#070a10">
-  <title>EV3 Turret Control — v10.2</title>
+  <title>EV3 Turret Control — v10.3</title>
   <style>
     :root {
       color-scheme: dark;
       --bg: #070a10; --panel: #0e141e; --panel2: #121a26; --line: #223042;
       --muted: #8ea1b5; --text: #eef5fc;
-      --cyan: #38e2ff; --green: #00e676; --red: #ff5277;
+      --cyan: #38e2ff; --green: #00e676; --red: #ff5277; --amber: #ffca28;
     }
     * { box-sizing: border-box; }
     body {
@@ -42,7 +50,7 @@
       width: 40px; height: 40px; border-radius: 11px; border: 1px solid #38e2ff66;
       background: #0a2233; color: var(--cyan); display: grid; place-items: center; font-size: 13px;
     }
-    .brand small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .1em; margin-top: 2px; }
+    .brand small { display: block; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: .09em; margin-top: 2px; }
     .headerRight { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: #5b6b7f; transition: .2s; }
@@ -61,6 +69,7 @@
     .sound { background: #1e2736; border-color: #3a516c; color: #c7e6ff; }
     .calib { background: #123640; border-color: #2ea3b8; color: #c9f7ff; }
     .radarBtn { background: #16294a; border-color: var(--cyan); color: #d6f6ff; }
+    .aimBtn { background: #133927; border-color: var(--green); color: #d6ffe9; }
     .paletteBtn { background: #22193d; border-color: #9c66ff; color: #ebd9ff; }
     .fire { background: #7a1c30; border-color: var(--red); color: #fff; }
     .danger { background: #301722; border-color: #9c334b; color: #ffd9e2; }
@@ -86,8 +95,13 @@
       background: var(--red); color: #fff; border-radius: 5px; font-size: 10px; font-weight: 800; letter-spacing: .05em;
     }
     .stallBadge.show { display: inline-block; }
+    .encChip {
+      display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 9px; font-weight: 800;
+      letter-spacing: .06em; background: #152436; border: 1px solid #2a4666; color: #8ea1b5; margin-left: 6px;
+    }
+    .encChip.live { background: #0c3322; border-color: #00e67688; color: #7dffbe; }
     .mTop { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; padding-right: 60px; }
-    .mTop span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 800; }
+    .mTop span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; font-weight: 800; }
     .mTop strong { font-size: 18px; color: var(--green); font-variant-numeric: tabular-nums; }
     .mSub { display: flex; justify-content: space-between; font-size: 11px; color: #8aa2ba; margin-bottom: 6px; }
     input[type=range] { width: 100%; accent-color: var(--cyan); cursor: pointer; margin: 4px 0; }
@@ -130,6 +144,12 @@
     .stage.firing .reticle { border-color: var(--red); box-shadow: 0 0 24px #ff527788; }
     .stage.locked .reticle { border-color: var(--green); box-shadow: 0 0 22px #00e67666; }
     .stageLabel { position: absolute; z-index: 2; left: 12px; top: 10px; color: #dbeafe; font-size: 10px; font-weight: 800; letter-spacing: .13em; pointer-events: none; text-shadow: 0 1px 4px #000c; }
+    .stageTargetInfo {
+      position: absolute; z-index: 2; right: 12px; top: 10px;
+      padding: 3px 8px; border-radius: 6px; background: #07121dcc; border: 1px solid #00e67666;
+      color: #86ffbe; font-size: 11px; font-weight: 700; display: none; pointer-events: none;
+    }
+    .stageTargetInfo.show { display: inline-block; }
     .stageHint { position: absolute; z-index: 2; left: 12px; bottom: 10px; color: #cbd5e1; font-size: 11px; pointer-events: none; text-shadow: 0 1px 4px #000c; }
 
     /* --- Live Smooth Color Scale --- */
@@ -169,10 +189,16 @@
     }
     .controlRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; font-size: 13px; }
     input[type=checkbox] { accent-color: var(--cyan); width: 16px; height: 16px; cursor: pointer; }
+    .sectionDivider {
+      margin: 13px 0 8px; padding-top: 10px; border-top: 1px solid var(--line);
+      font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #9bc4e8; text-transform: uppercase;
+      display: flex; justify-content: space-between; align-items: center;
+    }
     .sensorBadge {
       display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px;
       font-size: 11px; font-weight: 700; background: #0c1724; border: 1px solid #28405c; color: #9bc4e8;
     }
+    .sensorBadge.live { background: #0d2b20; border-color: #00e67688; color: #86ffbe; }
     .sensorBadge.alert { background: #301320; border-color: var(--red); color: #ffb3c4; }
     .sensorInfoBox {
       margin-top: 10px; padding: 7px 10px; border-radius: 8px;
@@ -217,11 +243,12 @@
       <div class="brand">
         <div class="logo">EV3</div>
         <div>
-          TURRET BT CONTROL v10.2
-          <small>ПЛАВНА ТЕПЛОВА КАРТА • АВТО-ДЕТЕКТ ДАТЧИКА • ВИПРАВЛЕНИЙ IR/US ТА СКАН</small>
+          TURRET BT CONTROL v10.3
+          <small>РЕАЛЬНІ ЕНКОДЕРИ (0xB3) • АВТО-НАВЕДЕННЯ НА ЦІЛЬ • КАЛІБРУВАННЯ A/B ТА C • ПЛАВНА ПАЛІТРА</small>
         </div>
       </div>
       <div class="headerRight">
+        <span class="sensorBadge" id="encBadge">Енкодери: SIM</span>
         <span class="sensorBadge" id="trackerBadge">Стеження: ВИМК</span>
         <div class="status">
           <span class="dot" id="statusDot"></span>
@@ -235,6 +262,7 @@
       <button class="sound" id="soundBtn" disabled>Тест звук</button>
       <button class="calib" id="calibBtn" disabled>Калібр B → центр</button>
       <button class="radarBtn" id="scanBtn">Плавне сканування</button>
+      <button class="aimBtn" id="aimTargetBtn" disabled>🎯 Навести на ціль</button>
       <button class="paletteBtn" id="paletteBtn">Палітра кольорів</button>
       <button id="enableBtn" disabled>Мишка: ВИМК</button>
       <button class="fire" id="fireBtn" disabled>ВОГОНЬ (C)</button>
@@ -246,21 +274,30 @@
     <section class="motorSliders">
       <div class="mCard" id="mCardA">
         <span class="stallBadge" id="stallBadgeA"></span>
-        <div class="mTop"><span>Мотор A — X (Боки)</span><strong id="posA">0°</strong></div>
+        <div class="mTop">
+          <span>Мотор A — X <i class="encChip" id="encChipA">SIM</i></span>
+          <strong id="posA">0°</strong>
+        </div>
         <div class="mSub"><span>Тест: <b id="jogALabel">0%</b></span><span>Ціль: <b id="targetAVal">0°</b></span></div>
         <input id="jogA" type="range" min="-100" max="100" step="5" value="0" disabled>
         <div class="mFoot"><span>← Мін A</span><span>0</span><span>Макс A →</span></div>
       </div>
       <div class="mCard" id="mCardB">
         <span class="stallBadge" id="stallBadgeB"></span>
-        <div class="mTop"><span>Мотор B — Y (Висота)</span><strong id="posB">0°</strong></div>
+        <div class="mTop">
+          <span>Мотор B — Y <i class="encChip" id="encChipB">SIM</i></span>
+          <strong id="posB">0°</strong>
+        </div>
         <div class="mSub"><span>Тест: <b id="jogBLabel">0%</b></span><span>Ціль: <b id="targetBVal">0°</b></span></div>
         <input id="jogB" type="range" min="-100" max="100" step="5" value="0" disabled>
         <div class="mFoot"><span>↓ Мін B</span><span>0</span><span>Макс B ↑</span></div>
       </div>
       <div class="mCard" id="mCardC">
         <span class="stallBadge" id="stallBadgeC"></span>
-        <div class="mTop"><span>Мотор C — Залп</span><strong id="posC">0°</strong></div>
+        <div class="mTop">
+          <span>Мотор C — Залп <i class="encChip" id="encChipC">SIM</i></span>
+          <strong id="posC">0°</strong>
+        </div>
         <div class="mSub"><span>Тест: <b id="jogCLabel">0%</b></span><span>Обороти: <b id="posCTurns">0.00 об.</b></span></div>
         <input id="jogC" type="range" min="-100" max="100" step="5" value="0" disabled>
         <div class="mFoot"><span>← Назад</span><span>0</span><span>Вперед →</span></div>
@@ -282,7 +319,8 @@
             <canvas id="heatCanvas" width="960" height="600"></canvas>
             <div class="stageGrid"></div>
             <div class="horizon"></div><div class="vline"></div>
-            <div class="stageLabel" id="stageLabel">READY • v10.2</div>
+            <div class="stageLabel" id="stageLabel">READY • v10.3</div>
+            <div class="stageTargetInfo" id="stageTargetInfo"></div>
             <div class="reticle" id="reticle"></div>
             <div class="stageHint" id="stageHint">Рухай мишкою по полю — турель слідує • клік = залп C</div>
           </div>
@@ -308,6 +346,7 @@
           <button class="tabBtn" data-tab="fireTab">Залп / Лог</button>
         </div>
 
+        <!-- TAB 1: Датчик / Скан -->
         <div class="tabPane active" id="sensorTab">
           <div class="grid2">
             <div class="field">
@@ -370,10 +409,14 @@
           <div class="sensorInfoBox" id="sensorDetectInfo">Порт датчика: ще не перевірено (підключи EV3 або обери Демо).</div>
 
           <div class="controlRow"><label for="scanStartAtMin">Старт скану знизу (мін B)</label><input id="scanStartAtMin" type="checkbox" checked></div>
+          <div class="controlRow"><label for="autoAimAfterScan">Авто-наведення на найближчу ціль після скану</label><input id="autoAimAfterScan" type="checkbox" checked></div>
+          <div class="controlRow"><label for="autoFireAfterAim">Авто-залп C після авто-наведення</label><input id="autoFireAfterAim" type="checkbox"></div>
+
           <div class="controlRow"><label for="scanSpeed">Швидкість A (скан)</label><strong id="scanSpeedLabel">45%</strong></div>
           <input id="scanSpeed" type="range" min="25" max="85" step="5" value="45">
           <div class="controlRow"><label for="tiltPowerB">Сила кроку B (скан)</label><strong id="tiltPowerBLabel">75%</strong></div>
           <input id="tiltPowerB" type="range" min="45" max="100" step="5" value="75">
+
           <div class="controlRow"><label for="pollToggle">Авто-опитування датчика</label><input id="pollToggle" type="checkbox" checked></div>
           <div class="controlRow"><label for="trackMotion">Стеження за зміною</label><input id="trackMotion" type="checkbox"></div>
           <div class="controlRow"><label for="autoFireOnTrack">Авто-залп C при цілі</label><input id="autoFireOnTrack" type="checkbox"></div>
@@ -391,6 +434,7 @@
           </div>
         </div>
 
+        <!-- TAB 2: Мотори / Межі / Енкодери / Калібрування -->
         <div class="tabPane" id="motionTab">
           <div class="grid2">
             <div class="field"><label>Мін A (°) <button type="button" class="miniBtn" data-grab="A" data-target="minA">Взяти</button></label><input id="minA" type="number" value="-180"></div>
@@ -398,15 +442,42 @@
             <div class="field"><label>Мін B (°) <button type="button" class="miniBtn" data-grab="B" data-target="minB">Взяти</button></label><input id="minB" type="number" value="-24"></div>
             <div class="field"><label>Макс B (°) <button type="button" class="miniBtn" data-grab="B" data-target="maxB">Взяти</button></label><input id="maxB" type="number" value="24"></div>
           </div>
-          <div class="controlRow"><label for="speed">Макс. швидкість (мишка)</label><strong id="speedLabel">75%</strong></div>
+
+          <div class="controlRow"><label for="speed">Макс. швидкість (мишка / наведення)</label><strong id="speedLabel">75%</strong></div>
           <input id="speed" type="range" min="30" max="100" step="5" value="75">
           <div class="controlRow"><label for="revA">Реверс A (X)</label><input id="revA" type="checkbox"></div>
           <div class="controlRow"><label for="revB">Реверс B (Y)</label><input id="revB" type="checkbox"></div>
           <div class="controlRow"><label for="reverseX">Інверт миші X</label><input id="reverseX" type="checkbox"></div>
           <div class="controlRow"><label for="reverseY">Інверт миші Y</label><input id="reverseY" type="checkbox"></div>
-          <div class="hint"><b style="color:#c4dcf2">Порада:</b> якщо турель перелітає — зменш <b>Макс. швидкість</b> до 40–50%. Якщо B майже не рухається — перевір <b>revB</b> і вистав швидкість ≥ 60%.</div>
+
+          <div class="sectionDivider">
+            <span>Енкодери та калібрування фізики</span>
+            <button type="button" class="miniBtn" id="readEncNowBtn" disabled>Зчитати зараз</button>
+          </div>
+
+          <div class="controlRow">
+            <label for="useEncoders">Реальні енкодери EV3 (opOutput_Get_Count)</label>
+            <input id="useEncoders" type="checkbox" checked>
+          </div>
+
+          <div class="grid2" style="margin-top:10px">
+            <div class="field">
+              <label for="degPerSecAB">A/B (°/с на 1%)</label>
+              <input id="degPerSecAB" type="number" value="10" min="1" max="40" step="0.5">
+            </div>
+            <div class="field">
+              <label for="degPerSecC">C (°/с на 1%)</label>
+              <input id="degPerSecC" type="number" value="14" min="1" max="50" step="0.5">
+            </div>
+          </div>
+
+          <div class="hint">
+            <b style="color:#c4dcf2">Енкодери:</b> коли увімкнено — турель орієнтується по реальних градусах EV3. Можеш повернути її руками до упору й натиснути <b>«Взяти»</b>.<br>
+            <b style="color:#c4dcf2">Калібрування °/с:</b> використовується для режиму симуляції та таймаутів. Переліт → <b>збільш</b> число; недолёт → <b>зменш</b>. Орієнтир: Large (A/B) ≈ 8–12, Medium (C) ≈ 12–16.
+          </div>
         </div>
 
+        <!-- TAB 3: Залп / Лог -->
         <div class="tabPane" id="fireTab">
           <div class="grid2">
             <div class="field"><label for="cTurns">Обороти C (1 = 360°)</label><input id="cTurns" type="number" value="1" min="0.1" max="10" step="0.1"></div>
@@ -416,8 +487,8 @@
           </div>
           <div class="controlRow"><label for="cPreFireEnabled">Рухати до перед-вістрілу перед залпом</label><input id="cPreFireEnabled" type="checkbox"></div>
           <div class="controlRow"><label for="fireCooldownMs">Пауза авто-залпу (мс)</label><input id="fireCooldownMs" type="number" value="1500" min="400" max="10000" step="100" style="width:110px"></div>
-          <div class="hint">Якщо <b>Перед-вістріл = 0</b> і опція увімкнена, C спочатку їде в 0°, потім робить вказану кількість обертів.</div>
-          <div class="logBox" id="logBox">Готово v10.2.</div>
+          <div class="hint">З активними енкодерами мотор C зупиняється рівно після заданої кількості градусів, без накопичення похибки.</div>
+          <div class="logBox" id="logBox">Готово v10.3.</div>
         </div>
       </aside>
     </div>
@@ -446,7 +517,7 @@
   'use strict';
 
   /* ==========================================================================
-     1. КОНСТАНТИ ПРОТОКОЛУ ТА КАЛІБРОВКИ
+     1. КОНСТАНТИ ПРОТОКОЛУ EV3
      ========================================================================== */
   const PORT_A = 0x01, PORT_B = 0x02, PORT_C = 0x04;
   const MOTOR_MASK_ALL = PORT_A | PORT_B | PORT_C;
@@ -459,12 +530,11 @@
   const OP_OUTPUT_POWER     = 0xA4;
   const OP_OUTPUT_START     = 0xA6;
   const OP_OUTPUT_CLR_COUNT = 0xB2;
+  const OP_OUTPUT_GET_COUNT = 0xB3; // бере індекс порту: A=0, B=1, C=2, D=3
 
   const LS_KEY = 'ev3_turret_v10';
-  const DEG_PER_SEC_PER_POWER = 10.0;
-  const PREFIRE_DEADBAND_DEG = 8;
+  const PREFIRE_DEADBAND_DEG = 6;
 
-  // Карта відомих EV3 / NXT датчиків (ID з GET_TYPEMODE)
   const EV3_SENSOR_TYPES = {
     1:   { name: 'NXT Touch', mode: null },
     5:   { name: 'NXT Ultrasonic (см)', mode: 'us_cm' },
@@ -478,7 +548,7 @@
   };
 
   /* ==========================================================================
-     2. УТИЛІТИ ТА ПЛАВНІ ПЕРЦЕПТИВНІ ПАЛІТРИ (256-LUT + КОСИНУСНЕ ЗГЛАДЖУВАННЯ)
+     2. УТИЛІТИ ТА ПЛАВНІ ПАЛІТРИ (256-LUT + КОСИНУСНЕ ЗГЛАДЖУВАННЯ)
      ========================================================================== */
   const $ = (id) => document.getElementById(id);
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -486,55 +556,53 @@
 
   const settingIds = [
     'sensorMode','sensorPort','paletteName','paletteMax','roomZoom','scanRows','scanStartAtMin',
-    'scanSpeed','tiltPowerB','pollToggle','trackMotion',
+    'autoAimAfterScan','autoFireAfterAim','scanSpeed','tiltPowerB','pollToggle','trackMotion',
     'autoFireOnTrack','triggerCm','deltaThreshold','minA','maxA','minB','maxB',
-    'speed','revA','revB','reverseX','reverseY','cTurns','cSpeed','cPreFire',
-    'cPreFireSpeed','cPreFireEnabled','fireCooldownMs','debugSensor'
+    'speed','revA','revB','reverseX','reverseY','useEncoders','degPerSecAB','degPerSecC',
+    'cTurns','cSpeed','cPreFire','cPreFireSpeed','cPreFireEnabled','fireCooldownMs','debugSensor'
   ];
 
-  // Плавні монотонні палітри: близько (t=0) = гарячий/попередження, далеко (t=1) = холодний/фон
   const PALETTES = {
     turbo: {
       name: 'Теплова (плавна)',
       stops: [
-        [0.00, [255,  24,  56]], // дуже близько — яскраво-червоний
-        [0.11, [255,  88,  20]], // червоно-оранжевий
-        [0.22, [255, 154,   0]], // насичений оранжевий
-        [0.34, [255, 218,  28]], // золотисто-жовтий
-        [0.46, [152, 232,  56]], // салатовий
-        [0.58, [ 32, 224, 136]], // смарагдовий
-        [0.70, [  0, 206, 228]], // ціан / бірюза
-        [0.82, [ 28, 132, 255]], // яскраво-синій
-        [0.92, [ 56,  66, 202]], // кобальтовий
-        [1.00, [ 24,  30,  96]]  // далеко — глибокий індиго
+        [0.00, [255,  24,  56]],
+        [0.11, [255,  88,  20]],
+        [0.22, [255, 154,   0]],
+        [0.34, [255, 218,  28]],
+        [0.46, [152, 232,  56]],
+        [0.58, [ 32, 224, 136]],
+        [0.70, [  0, 206, 228]],
+        [0.82, [ 28, 132, 255]],
+        [0.92, [ 56,  66, 202]],
+        [1.00, [ 24,  30,  96]]
       ]
     },
     inferno: {
       name: 'Інферно (тепловізор)',
       stops: [
-        [0.00, [252, 250, 178]], // впритул — розжарений біло-жовтий
-        [0.16, [252, 186,  42]], // золотий
-        [0.34, [242, 108,  32]], // оранжевий
-        [0.52, [204,  46,  84]], // малиново-червоний
-        [0.70, [132,  26, 128]], // пурпуровий
-        [0.86, [ 60,  16, 110]], // темно-фіолетовий
-        [1.00, [ 16,  12,  46]]  // далеко — темний фон
+        [0.00, [252, 250, 178]],
+        [0.16, [252, 186,  42]],
+        [0.34, [242, 108,  32]],
+        [0.52, [204,  46,  84]],
+        [0.70, [132,  26, 128]],
+        [0.86, [ 60,  16, 110]],
+        [1.00, [ 16,  12,  46]]
       ]
     },
     radar: {
       name: 'Радар (холодна)',
       stops: [
-        [0.00, [255,  42,  92]], // близько — тривожний рожево-червоний
-        [0.18, [255, 148,  38]], // бурштиновий
-        [0.38, [ 56, 232, 152]], // м'ятно-зелений
-        [0.58, [  0, 212, 255]], // неоновий ціан
-        [0.78, [ 22, 114, 212]], // глибокий синій
-        [1.00, [ 12,  32,  68]]  // далеко — темно-морський
+        [0.00, [255,  42,  92]],
+        [0.18, [255, 148,  38]],
+        [0.38, [ 56, 232, 152]],
+        [0.58, [  0, 212, 255]],
+        [0.78, [ 22, 114, 212]],
+        [1.00, [ 12,  32,  68]]
       ]
     }
   };
 
-  // Побудова 256-елементної LUT-таблиці з косинусним згладжуванням між стопами
   const PALETTE_LUTS = {};
   for (const [key, pal] of Object.entries(PALETTES)) {
     const lut = new Uint8Array(256 * 3);
@@ -544,14 +612,11 @@
       let s0 = stops[0], s1 = stops[stops.length - 1];
       for (let j = 0; j < stops.length - 1; j++) {
         if (t >= stops[j][0] && t <= stops[j + 1][0]) {
-          s0 = stops[j];
-          s1 = stops[j + 1];
-          break;
+          s0 = stops[j]; s1 = stops[j + 1]; break;
         }
       }
       const span = Math.max(1e-6, s1[0] - s0[0]);
       const linear = clamp((t - s0[0]) / span, 0, 1);
-      // Косинусна інтерполяція робить переходи між кольорами максимально плавними
       const smooth = (1 - Math.cos(linear * Math.PI)) * 0.5;
       lut[i * 3]     = Math.round(s0[1][0] + (s1[1][0] - s0[1][0]) * smooth);
       lut[i * 3 + 1] = Math.round(s0[1][1] + (s1[1][1] - s0[1][1]) * smooth);
@@ -561,7 +626,7 @@
   }
 
   function getActivePaletteKey() {
-    const key = $('paletteName') ? $('paletteName').value : 'turbo';
+    const key = $('paletteName')?.value || 'turbo';
     return PALETTE_LUTS[key] ? key : 'turbo';
   }
 
@@ -574,8 +639,7 @@
   function getActiveRange(mode = $('sensorMode').value) {
     if (mode === 'ir_prox') return { min: 0, max: 100, unit: '%' };
     if (mode === 'gyro_angle') return { min: -180, max: 180, unit: '°' };
-    const maxCm = Number($('paletteMax')?.value) || 100;
-    return { min: 0, max: maxCm, unit: 'см' };
+    return { min: 0, max: Number($('paletteMax')?.value) || 100, unit: 'см' };
   }
 
   function rgbForNormalized(t) {
@@ -610,38 +674,54 @@
     $('liveScaleGradient').style.background = grad;
     $('modalGradientPreview').style.background = grad;
 
-    const tickCount = 5;
     const ticksHtml = [];
-    for (let i = 0; i <= tickCount; i++) {
-      const v = Math.round(min + (max - min) * (i / tickCount));
-      const suffix = (i === tickCount && mode !== 'gyro_angle') ? `+ ${unit}` : ` ${unit}`;
+    for (let i = 0; i <= 5; i++) {
+      const v = Math.round(min + (max - min) * (i / 5));
+      const suffix = (i === 5 && mode !== 'gyro_angle') ? `+ ${unit}` : ` ${unit}`;
       ticksHtml.push(`<span>${v}${suffix}</span>`);
     }
     $('liveScaleTicks').innerHTML = ticksHtml.join('');
     $('modalScaleTicks').innerHTML = ticksHtml.join('');
 
-    const palTitle = PALETTES[getActivePaletteKey()].name;
-    $('paletteModalTitle').textContent = `Плавна шкала: ${palTitle} (${min}..${max} ${unit})`;
+    $('paletteModalTitle').textContent = `Плавна шкала: ${PALETTES[getActivePaletteKey()].name} (${min}..${max} ${unit})`;
 
     const grid = $('legendGrid');
     grid.innerHTML = '';
     const steps = 16;
     const stepSize = (max - min) / steps;
     for (let i = 0; i < steps; i++) {
-      const v0 = min + i * stepSize;
-      const v1 = v0 + stepSize;
-      const mid = (v0 + v1) * 0.5;
+      const v0 = min + i * stepSize, v1 = v0 + stepSize;
       const el = document.createElement('div');
       el.className = 'legItem';
       const label = i === steps - 1 && mode !== 'gyro_angle'
         ? `${Math.round(v0)}+ ${unit}`
         : `${Math.round(v0)}–${Math.round(v1)} ${unit}`;
-      el.innerHTML = `<span class="legSwatch" style="background:${colorForValue(mid, 1, mode)}"></span><span>${label}</span>`;
+      el.innerHTML = `<span class="legSwatch" style="background:${colorForValue((v0 + v1) * 0.5, 1, mode)}"></span><span>${label}</span>`;
       grid.appendChild(el);
     }
   }
 
-  // Cookie helpers
+  function getDegPerSecAB() {
+    const v = Number($('degPerSecAB')?.value);
+    return Number.isFinite(v) ? clamp(v, 1, 40) : 10.0;
+  }
+  function getDegPerSecC() {
+    const v = Number($('degPerSecC')?.value);
+    return Number.isFinite(v) ? clamp(v, 1, 50) : 14.0;
+  }
+
+  function getLimits() {
+    const a1 = Number($('minA').value), a2 = Number($('maxA').value);
+    const b1 = Number($('minB').value), b2 = Number($('maxB').value);
+    let minA = Number.isFinite(a1) ? a1 : -180, maxA = Number.isFinite(a2) ? a2 : 180;
+    let minB = Number.isFinite(b1) ? b1 : -24,  maxB = Number.isFinite(b2) ? b2 : 24;
+    if (minA > maxA) [minA, maxA] = [maxA, minA];
+    if (minB > maxB) [minB, maxB] = [maxB, minB];
+    if (maxA - minA < 1) maxA = minA + 10;
+    if (maxB - minB < 1) maxB = minB + 10;
+    return { minA, maxA, minB, maxB };
+  }
+
   function setCookie(name, value, days = 365) {
     try {
       const expires = new Date(Date.now() + days * 86400000).toUTCString();
@@ -658,22 +738,6 @@
     return null;
   }
 
-  // Безпечні межі A / B (навіть якщо користувач переплутав min та max)
-  function getLimits() {
-    const a1 = Number($('minA').value), a2 = Number($('maxA').value);
-    const b1 = Number($('minB').value), b2 = Number($('maxB').value);
-    let minA = Number.isFinite(a1) ? a1 : -180;
-    let maxA = Number.isFinite(a2) ? a2 : 180;
-    let minB = Number.isFinite(b1) ? b1 : -24;
-    let maxB = Number.isFinite(b2) ? b2 : 24;
-    if (minA > maxA) [minA, maxA] = [maxA, minA];
-    if (minB > maxB) [minB, maxB] = [maxB, minB];
-    if (maxA - minA < 1) maxA = minA + 10;
-    if (maxB - minB < 1) maxB = minB + 10;
-    return { minA, maxA, minB, maxB };
-  }
-
-  // Таби та модалки
   document.querySelectorAll('.tabBtn').forEach(btn => btn.addEventListener('click', () => {
     document.querySelectorAll('.tabBtn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tabPane').forEach(p => p.classList.remove('active'));
@@ -696,14 +760,14 @@
   function log(msg) {
     const box = $('logBox');
     const t = new Date().toLocaleTimeString('uk-UA', { hour12: false });
-    box.textContent = `[${t}] ${msg}\n` + box.textContent.slice(0, 6000);
+    box.textContent = `[${t}] ${msg}\n` + box.textContent.slice(0, 6500);
   }
   function hex(bytes) {
     return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ');
   }
 
   /* ==========================================================================
-     3. ПРОТОКОЛ EV3 (Web Serial)
+     3. ПРОТОКОЛ EV3 ТА СТАН СИСТЕМИ
      ========================================================================== */
   const lc1 = (val) => [0x81, clamp(Math.round(val), -100, 100) & 0xFF];
   const lc2 = (val) => {
@@ -720,12 +784,18 @@
   let pollTimer = null, servoTimer = null;
 
   let mouseEnabled = false, mouseHasMoved = false;
-  let isFiring = false, isCalibrating = false, isScanning = false;
+  let isFiring = false, isCalibrating = false, isScanning = false, isAiming = false;
   let lastSensorVal = null, smoothedSensorVal = null;
   let lastAutoFireAt = 0;
   let consecutiveNanCount = 0;
 
+  // Позиції, сирі енкодери та офсети калібрування
   const pos = { A: 0, B: 0, C: 0 };
+  const rawEnc = { A: 0, B: 0, C: 0 };
+  const encOffset = { A: 0, B: 0, C: 0 };
+  let encLive = false;
+  let encFailCount = 0;
+
   const jogSpeed = { A: 0, B: 0, C: 0 };
   const lastPower = { A: null, B: null, C: null };
   let targetPan = 0, targetTilt = 0;
@@ -733,12 +803,99 @@
   let lastTime = performance.now();
   let servoBusy = false;
   let roomPoints = [];
+  let closestTarget = null; // { dist, panA, tiltB, nx, ny, unit }
   let demoSeed = 1;
 
   const stall = {
-    A: { time: 0, dir: 0, active: false, lastErr: 0 },
-    B: { time: 0, dir: 0, active: false, lastErr: 0 }
+    A: { time: 0, dir: 0, active: false, lastPos: 0 },
+    B: { time: 0, dir: 0, active: false, lastPos: 0 }
   };
+
+  function isEncodersActive() {
+    return isConnected && $('useEncoders').checked && encLive;
+  }
+
+  function updateEncoderBadges() {
+    const live = isEncodersActive();
+    const badge = $('encBadge');
+    if (!isConnected) {
+      badge.textContent = 'Енкодери: SIM';
+      badge.classList.remove('live', 'alert');
+    } else if (!$('useEncoders').checked) {
+      badge.textContent = 'Енкодери: ВИМК (SIM)';
+      badge.classList.remove('live', 'alert');
+    } else if (live) {
+      badge.textContent = 'Енкодери: LIVE';
+      badge.classList.add('live');
+      badge.classList.remove('alert');
+    } else {
+      badge.textContent = 'Енкодери: НЕМАЄ ВІДП.';
+      badge.classList.remove('live');
+      badge.classList.add('alert');
+    }
+    ['A', 'B', 'C'].forEach(k => {
+      const chip = $('encChip' + k);
+      if (!chip) return;
+      chip.textContent = live ? 'ENC' : 'SIM';
+      chip.classList.toggle('live', live);
+    });
+  }
+
+  function signedRawEnc(key) {
+    const rev = key === 'A' ? $('revA').checked : key === 'B' ? $('revB').checked : false;
+    return rev ? -rawEnc[key] : rawEnc[key];
+  }
+
+  // Зафіксувати поточну фізичну точку як заданий логічний кут (наприклад, minB після калібрування)
+  function anchorLogicalPos(key, desiredDeg) {
+    encOffset[key] = desiredDeg - signedRawEnc(key);
+    pos[key] = desiredDeg;
+  }
+
+  // Перерахувати офсет при перемиканні revA / revB, щоб кут на екрані не стрибав
+  function preservePosOnReverseToggle(key) {
+    encOffset[key] = pos[key] - signedRawEnc(key);
+  }
+
+  // Читання реальних енкодерів A, B, C одним пакетом (12 байт: 3 × int32 LE)
+  async function readEncoders() {
+    if (!isConnected || !$('useEncoders').checked) {
+      encLive = false;
+      updateEncoderBadges();
+      return false;
+    }
+    const bytecode = [
+      OP_OUTPUT_GET_COUNT, 0x00, 0x00, 0x60, // Port A → GV0(0)
+      OP_OUTPUT_GET_COUNT, 0x00, 0x01, 0x64, // Port B → GV0(4)
+      OP_OUTPUT_GET_COUNT, 0x00, 0x02, 0x68  // Port C → GV0(8)
+    ];
+    const frame = await sendWithReply(bytecode, 12, 350);
+    if (!frame || frame.length < 17 || frame[4] !== 0x02) {
+      encFailCount++;
+      if (encFailCount >= 3 && encLive) {
+        encLive = false;
+        updateEncoderBadges();
+        log('⚠ Енкодери EV3 тимчасово не відповідають — fallback на симуляцію.');
+      }
+      return false;
+    }
+
+    const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+    rawEnc.A = dv.getInt32(5, true);
+    rawEnc.B = dv.getInt32(9, true);
+    rawEnc.C = dv.getInt32(13, true);
+
+    pos.A = signedRawEnc('A') + encOffset.A;
+    pos.B = signedRawEnc('B') + encOffset.B;
+    pos.C = signedRawEnc('C') + encOffset.C;
+
+    encFailCount = 0;
+    if (!encLive) {
+      encLive = true;
+      updateEncoderBadges();
+    }
+    return true;
+  }
 
   function updateStallVisual(key) {
     const card = $('mCard' + key), badge = $('stallBadge' + key);
@@ -755,21 +912,20 @@
     }
   }
 
-  function checkStall(key, pwr, err, dt, atLimit) {
+  function checkStall(key, pwr, err, dt, movedDeg) {
     const s = stall[key];
-    const notProgressing = Math.abs(err) >= Math.abs(s.lastErr) - 0.5;
-    s.lastErr = err;
-    if (Math.abs(pwr) > 25 && Math.abs(err) > 15 && (atLimit || notProgressing)) {
+    const notMoving = Math.abs(movedDeg) < 1.2;
+    if (Math.abs(pwr) > 20 && Math.abs(err) > 10 && notMoving) {
       s.time += dt;
       s.dir = Math.sign(pwr);
-      if (s.time > 2.5 && !s.active) {
+      if (s.time > 1.8 && !s.active) {
         s.active = true;
         updateStallVisual(key);
-        log(`⚠ Мотор ${key} схоже вперся (${s.dir > 0 ? '+' : '-'}).`);
+        log(`⚠ Мотор ${key} застряг (${s.dir > 0 ? '+' : '-'}).`);
       }
     } else {
-      s.time = Math.max(0, s.time - dt * 1.2);
-      if (s.active && Math.abs(err) < 5) {
+      s.time = Math.max(0, s.time - dt * 1.4);
+      if (s.active && (Math.abs(err) < 5 || Math.abs(movedDeg) >= 3)) {
         s.active = false;
         updateStallVisual(key);
         log(`✔ Мотор ${key} розстопорено.`);
@@ -779,7 +935,7 @@
 
   function clearStall(key) {
     stall[key].time = 0;
-    stall[key].lastErr = 0;
+    stall[key].lastPos = pos[key];
     if (stall[key].active) {
       stall[key].active = false;
       updateStallVisual(key);
@@ -857,7 +1013,7 @@
     });
   }
 
-  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 500) {
+  function sendWithReply(bytecode, globalBytes = 4, timeoutMs = 450) {
     if (!writer || !isConnected) return Promise.resolve(null);
     return enqueueBt(async () => {
       if (!writer || !isConnected) return null;
@@ -887,7 +1043,7 @@
   }
 
   /* ==========================================================================
-     4. ДАТЧИК: ДЕТЕКЦІЯ ПОРТІВ, ЧИТАННЯ, КОРЕКТНА ОБРОБКА US / IR / GYRO
+     4. ДАТЧИК: ДЕТЕКЦІЯ, ЧИТАННЯ, ОБРОБКА
      ========================================================================== */
   async function getPortTypeMode(sPort) {
     const bytecode = [OP_INPUT_DEVICE, INPUT_GET_TYPEMODE, 0x00, sPort, 0x60, 0x61];
@@ -916,7 +1072,6 @@
     $('sensorDetectInfo').textContent = `Порт IN${sPort + 1}: ${name} (type ${info.type}, mode ${info.mode})`;
   }
 
-  // Сканування всіх 4 портів IN1–IN4 і авто-підбір порту + типу датчика
   async function autoDetectSensors() {
     if (!isConnected) return;
     log('Сканую порти IN1–IN4...');
@@ -927,9 +1082,7 @@
       if (info.type !== 126 && info.type !== 127 && info.type !== 0) {
         const known = EV3_SENSOR_TYPES[info.type];
         found.push({
-          port: p,
-          type: info.type,
-          mode: info.mode,
+          port: p, type: info.type, mode: info.mode,
           name: known ? known.name : `Тип ${info.type}`,
           appMode: known ? known.mode : null
         });
@@ -974,7 +1127,6 @@
 
   async function readSensorValue(isRetry = false) {
     const mode = $('sensorMode').value;
-
     if (mode === 'demo') {
       const range = getActiveRange('demo').max;
       const val = clamp(range * 0.42 + Math.sin(Date.now() / 650 + demoSeed) * (range * 0.34), 4, range * 0.96);
@@ -984,37 +1136,30 @@
     if (!isConnected) return null;
 
     const sPort = parseInt($('sensorPort').value, 10) || 0;
-    // READY_SI: layer=0, port, type=0 (поточний), mode=0 (US=cm, IR=prox%, Gyro=deg), values=1, GV0=0x60
     const bytecode = [OP_INPUT_DEVICE, INPUT_READY_SI, 0x00, sPort, 0x00, 0x00, 0x01, 0x60];
-    const frame = await sendWithReply(bytecode, 4, 500);
+    const frame = await sendWithReply(bytecode, 4, 450);
     if (!frame) return null;
 
     if ($('debugSensor').checked) log(`[sensor] IN${sPort + 1} TX ${hex(bytecode)} | RX ${hex(frame)}`);
-
-    if (frame.length < 9 || frame[4] !== 0x02) {
-      if ($('debugSensor').checked) log(`[sensor] Помилка відповіді: ${hex(frame)}`);
-      return null;
-    }
+    if (frame.length < 9 || frame[4] !== 0x02) return null;
 
     const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     const val = dv.getFloat32(5, true);
 
     if (!Number.isFinite(val)) {
       consecutiveNanCount++;
-      // При першому перемиканні режиму UART-датчик часто віддає 1 NaN — робимо тихий повтор
       if (!isRetry && consecutiveNanCount <= 2) {
         await sleep(110);
         return readSensorValue(true);
       }
       if (consecutiveNanCount === 3 || $('debugSensor').checked) {
-        log(`[sensor] Порт IN${sPort + 1} повертає NaN — перевір підключення або натисни «Знайти датчик».`);
+        log(`[sensor] Порт IN${sPort + 1} повертає NaN — натисни «Знайти датчик».`);
       }
       return null;
     }
 
     consecutiveNanCount = 0;
-    const unit = getSensorUnit(mode);
-    handleSensorReading(val, unit, mode);
+    handleSensorReading(val, getSensorUnit(mode), mode);
     return val;
   }
 
@@ -1025,7 +1170,6 @@
     const isGyro = mode === 'gyro_angle';
     const { min, max } = getActiveRange(mode);
 
-    // 1. Ultrasonic поза діапазоном (>= 255 см або < 0)
     if (isUS && (val >= 255 || val < 0)) {
       smoothedSensorVal = null;
       lastSensorVal = null;
@@ -1042,18 +1186,13 @@
       return;
     }
 
-    // 2. Згладжування EMA (0.6 старе + 0.4 нове)
-    smoothedSensorVal = smoothedSensorVal === null
-      ? val
-      : smoothedSensorVal * 0.6 + val * 0.4;
-
+    smoothedSensorVal = smoothedSensorVal === null ? val : smoothedSensorVal * 0.6 + val * 0.4;
     const displayVal = smoothedSensorVal;
     const col = colorForValue(displayVal, 1, mode);
 
     out.textContent = `Датчик: ${displayVal.toFixed(1)} ${unit}`;
     out.style.color = col;
 
-    // Прогрес-бар узгоджений із діапазоном палітри
     const fillPct = isGyro
       ? (Math.abs(displayVal) / 180) * 100
       : ((displayVal - min) / Math.max(1e-6, max - min)) * 100;
@@ -1063,7 +1202,7 @@
     if (!$('trackMotion').checked) {
       badge.textContent = 'Стеження: ВИМК';
       badge.classList.remove('alert');
-      $('stage').classList.remove('locked');
+      if (!isAiming) $('stage').classList.remove('locked');
       lastSensorVal = val;
       return;
     }
@@ -1073,23 +1212,17 @@
     const delta = lastSensorVal !== null ? Math.abs(val - lastSensorVal) : 0;
     const moved = delta >= deltaThr;
 
-    // EV3 US (см) і EV3 IR (%): менше значення = ближче до датчика!
-    // Gyro (°): спрацьовує по модулю кута.
     let inRange = false;
-    if (isGyro) {
-      inRange = Math.abs(val) >= thr;
-    } else if (isIR) {
-      inRange = val >= 0 && val <= thr;
-    } else {
-      inRange = val > 0 && val <= thr;
-    }
+    if (isGyro) inRange = Math.abs(val) >= thr;
+    else if (isIR) inRange = val >= 0 && val <= thr;
+    else inRange = val > 0 && val <= thr;
 
     if (inRange || moved) {
       badge.textContent = `ЦІЛЬ! ${val.toFixed(0)} ${unit}`;
       badge.classList.add('alert');
       $('stage').classList.add('locked');
 
-      if ($('autoFireOnTrack').checked && isConnected && !isFiring && !isScanning
+      if ($('autoFireOnTrack').checked && isConnected && !isFiring && !isScanning && !isAiming
           && Date.now() - lastAutoFireAt >= (Number($('fireCooldownMs').value) || 1500)) {
         lastAutoFireAt = Date.now();
         void fireShot();
@@ -1104,10 +1237,9 @@
 
   function syncPollTimer() {
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-    const shouldPoll = $('pollToggle').checked && (isConnected || $('sensorMode').value === 'demo');
-    if (shouldPoll) {
+    if ($('pollToggle').checked && (isConnected || $('sensorMode').value === 'demo')) {
       pollTimer = setInterval(() => {
-        if ($('pollToggle').checked && !isScanning && (isConnected || $('sensorMode').value === 'demo')) {
+        if ($('pollToggle').checked && !isScanning && !isAiming && (isConnected || $('sensorMode').value === 'demo')) {
           void readSensorValue();
         }
       }, 240);
@@ -1115,12 +1247,10 @@
   }
 
   /* ==========================================================================
-     5. МОТОРИ
+     5. МОТОРИ ТА ТОЧНЕ ПОЗИЦІОНУВАННЯ (ЕНКОДЕРИ + FALLBACK НА ЧАС)
      ========================================================================== */
   function motorDir(key, pwr) {
-    const rev = key === 'A' ? $('revA').checked
-              : key === 'B' ? $('revB').checked
-              : false;
+    const rev = key === 'A' ? $('revA').checked : key === 'B' ? $('revB').checked : false;
     return rev ? -pwr : pwr;
   }
 
@@ -1147,6 +1277,170 @@
     }
   }
 
+  // Універсальний рух одного мотора до цільового кута (замкнений контур по енкодерах або по часу)
+  async function moveMotorToAngle(key, mask, targetDeg, maxPower, degPerSec, opts = {}) {
+    const tolerance = opts.tolerance ?? 4;
+    const constantPower = Boolean(opts.constantPower);
+    const shouldContinue = opts.shouldContinue ?? (() => true);
+    const pwrLimit = clamp(Math.round(Math.abs(maxPower)), 15, 100);
+
+    if (!isConnected) {
+      pos[key] = targetDeg;
+      updateUI();
+      return true;
+    }
+
+    const useEnc = $('useEncoders').checked && (await readEncoders());
+    if (useEnc) {
+      let err = targetDeg - pos[key];
+      if (Math.abs(err) <= tolerance) return true;
+
+      const initDir = Math.sign(err);
+      const expectedMs = (Math.abs(err) / (pwrLimit * degPerSec)) * 1000;
+      const maxMs = Math.max(700, Math.round(expectedMs * 2.4 + 600));
+      const tStart = performance.now();
+      let lastEncPos = pos[key];
+      let lastMoveAt = tStart;
+
+      try {
+        while (shouldContinue() && performance.now() - tStart < maxMs) {
+          err = targetDeg - pos[key];
+          if (Math.abs(err) <= tolerance) break;
+          // Для режиму constantPower (залп C) зупиняємось, як тільки перетнули ціль
+          if (constantPower && Math.sign(err) !== initDir) break;
+
+          const p = constantPower
+            ? initDir * pwrLimit
+            : Math.sign(err) * clamp(Math.round(Math.abs(err) * 1.35), Math.min(18, pwrLimit), pwrLimit);
+
+          await setMotorPower(key, mask, p, false);
+          await sleep(40);
+          if (!(await readEncoders())) break;
+          updateUI();
+
+          if (Math.abs(pos[key] - lastEncPos) >= 1.5) {
+            lastEncPos = pos[key];
+            lastMoveAt = performance.now();
+          } else if (performance.now() - lastMoveAt > 600) {
+            log(`⚠ Мотор ${key} вперся під час руху до ${Math.round(targetDeg)}° (факт ${Math.round(pos[key])}°).`);
+            break;
+          }
+        }
+      } finally {
+        await setMotorPower(key, mask, 0, true);
+        await sleep(90);
+        await readEncoders();
+        updateUI();
+      }
+      return true;
+    }
+
+    // Fallback: рух по каліброваному часу
+    const delta = targetDeg - pos[key];
+    if (Math.abs(delta) <= tolerance) return true;
+    const ms = Math.max(40, Math.round((Math.abs(delta) / (pwrLimit * degPerSec)) * 1000));
+    await setMotorPower(key, mask, Math.sign(delta) * pwrLimit, true);
+    const t0 = performance.now();
+    while (shouldContinue() && performance.now() - t0 < ms) {
+      await sleep(25);
+    }
+    await setMotorPower(key, mask, 0, true);
+    await sleep(90);
+    if (shouldContinue()) pos[key] = targetDeg;
+    updateUI();
+    return true;
+  }
+
+  // Одночасне точне наведення A та B до (goalA, goalB)
+  async function moveAxesTo(goalA, goalB, maxPower, shouldContinue) {
+    const { minA, maxA, minB, maxB } = getLimits();
+    const tA = clamp(goalA, minA, maxA);
+    const tB = clamp(goalB, minB, maxB);
+    const pwrLimit = clamp(Math.round(maxPower), 20, 100);
+    const degPerSec = getDegPerSecAB();
+
+    targetPan = rawTargetPan = tA;
+    targetTilt = rawTargetTilt = tB;
+
+    if (!isConnected) {
+      // Плавна анімація прицілу в Демо-режимі
+      const startA = pos.A, startB = pos.B;
+      const steps = 16;
+      for (let i = 1; i <= steps; i++) {
+        if (!shouldContinue()) break;
+        const k = i / steps;
+        const ease = 1 - Math.pow(1 - k, 3);
+        pos.A = startA + (tA - startA) * ease;
+        pos.B = startB + (tB - startB) * ease;
+        syncReticleFromPos();
+        updateUI();
+        await sleep(20);
+      }
+      return;
+    }
+
+    const useEnc = $('useEncoders').checked && (await readEncoders());
+    if (useEnc) {
+      const distMax = Math.max(Math.abs(tA - pos.A), Math.abs(tB - pos.B));
+      if (distMax <= 3) { syncReticleFromPos(); return; }
+
+      const maxMs = Math.max(900, Math.round((distMax / (pwrLimit * degPerSec)) * 1000 * 2.5 + 800));
+      const tStart = performance.now();
+      let lastA = pos.A, lastB = pos.B;
+      let moveAtA = tStart, moveAtB = tStart;
+      let doneA = false, doneB = false;
+
+      try {
+        while (shouldContinue() && performance.now() - tStart < maxMs) {
+          const errA = tA - pos.A;
+          const errB = tB - pos.B;
+
+          if (Math.abs(errA) <= 3) doneA = true;
+          if (Math.abs(errB) <= 3) doneB = true;
+          if (doneA && doneB) break;
+
+          const pA = doneA ? 0 : Math.sign(errA) * clamp(Math.round(Math.abs(errA) * 1.3), Math.min(18, pwrLimit), pwrLimit);
+          const pB = doneB ? 0 : Math.sign(errB) * clamp(Math.round(Math.abs(errB) * 1.3), Math.min(18, pwrLimit), pwrLimit);
+
+          await setMotorPower('A', PORT_A, pA, false);
+          await setMotorPower('B', PORT_B, pB, false);
+          await sleep(45);
+          if (!(await readEncoders())) break;
+
+          if (Math.abs(pos.A - lastA) >= 1.5) { lastA = pos.A; moveAtA = performance.now(); }
+          else if (!doneA && performance.now() - moveAtA > 650) { doneA = true; await setMotorPower('A', PORT_A, 0, true); }
+
+          if (Math.abs(pos.B - lastB) >= 1.5) { lastB = pos.B; moveAtB = performance.now(); }
+          else if (!doneB && performance.now() - moveAtB > 650) { doneB = true; await setMotorPower('B', PORT_B, 0, true); }
+
+          syncReticleFromPos();
+          updateUI();
+        }
+      } finally {
+        await setMotorPower('A', PORT_A, 0, true);
+        await setMotorPower('B', PORT_B, 0, true);
+        await sleep(90);
+        await readEncoders();
+        syncReticleFromPos();
+        updateUI();
+      }
+      return;
+    }
+
+    // Fallback: послідовно по часу
+    await moveMotorToAngle('A', PORT_A, tA, pwrLimit, degPerSec, { tolerance: 3, shouldContinue });
+    await moveMotorToAngle('B', PORT_B, tB, pwrLimit, degPerSec, { tolerance: 3, shouldContinue });
+    syncReticleFromPos();
+  }
+
+  function syncReticleFromPos() {
+    const { minA, maxA, minB, maxB } = getLimits();
+    const nx = clamp((pos.A - minA) / Math.max(1e-6, maxA - minA), 0, 1);
+    const ny = clamp(1 - (pos.B - minB) / Math.max(1e-6, maxB - minB), 0, 1);
+    $('reticle').style.left = `${(nx * 100).toFixed(2)}%`;
+    $('reticle').style.top = `${(ny * 100).toFixed(2)}%`;
+  }
+
   /* ==========================================================================
      6. ЗАЛП (C)
      ========================================================================== */
@@ -1162,41 +1456,43 @@
       const turns = clamp(Math.abs(Number($('cTurns').value) || 1), 0.1, 10);
       const pwr = clamp(Number($('cSpeed').value) || 100, 20, 100);
       const deg = turns * 360;
+      const degPerSecC = getDegPerSecC();
+
+      if ($('useEncoders').checked) await readEncoders();
 
       if (preFireEnabled) {
         const deltaRaw = preFire - pos.C;
         const norm = ((deltaRaw + 180) % 360 + 360) % 360 - 180;
         if (Math.abs(norm) > PREFIRE_DEADBAND_DEG) {
-          const dir = Math.sign(norm);
-          const ms = Math.max(40, Math.round(Math.abs(norm) / (preFireSpeed * DEG_PER_SEC_PER_POWER) * 1000));
-          log(`C пре-вістріл: → ${preFire}° (${dir > 0 ? '+' : '-'}${Math.round(Math.abs(norm))}° / ${ms}мс)`);
-          await setMotorPower('C', PORT_C, dir * preFireSpeed, true);
-          await sleep(ms);
-          await setMotorPower('C', PORT_C, 0, true);
-          await sleep(160);
+          const targetPre = pos.C + norm;
+          log(`C пре-вістріл: ${Math.round(pos.C)}° → ${Math.round(targetPre)}° (${norm > 0 ? '+' : ''}${Math.round(norm)}°)`);
+          await moveMotorToAngle('C', PORT_C, targetPre, preFireSpeed, degPerSecC, {
+            tolerance: 4,
+            shouldContinue: () => isFiring
+          });
+          await sleep(120);
         }
-        pos.C = preFire;
       }
 
-      const ms = Math.max(40, Math.round(deg / (pwr * DEG_PER_SEC_PER_POWER) * 1000));
-      log(`C залп: ${deg.toFixed(0)}° (${turns.toFixed(2)} об) @ ${pwr}% / ${ms}мс`);
-      await setMotorPower('C', PORT_C, pwr, true);
-      await sleep(ms);
-      await setMotorPower('C', PORT_C, 0, true);
-      await sleep(120);
+      const targetShot = pos.C + deg;
+      log(`C залп: +${deg.toFixed(0)}° (${turns.toFixed(2)} об) @ ${pwr}% [${isEncodersActive() ? 'ENC' : 'SIM'}]`);
+      await moveMotorToAngle('C', PORT_C, targetShot, pwr, degPerSecC, {
+        tolerance: 6,
+        constantPower: true,
+        shouldContinue: () => isFiring
+      });
 
-      pos.C = preFireEnabled ? preFire : ((pos.C + deg) % 360 + 360) % 360;
       updateUI();
-      log('C залп готово.');
+      log(`C залп готово (C = ${Math.round(pos.C)}°).`);
     } finally {
       isFiring = false;
       $('stage').classList.remove('firing');
-      if (isConnected) $('fireBtn').disabled = false;
+      setButtons();
     }
   }
 
   /* ==========================================================================
-     7. ПЛАВНА ТЕПЛОВА КАРТА (ГАУСІВСЬКА ІНТЕРПОЛЯЦІЯ СКАЛЯРНИХ ДАНИХ) + ВИД ЗВЕРХУ
+     7. ПЛАВНА ТЕПЛОВА КАРТА + ПОШУК НАЙБЛИЖЧОЇ ЦІЛІ + ВИД ЗВЕРХУ
      ========================================================================== */
   const HEAT_W = 120, HEAT_H = 75;
   const heatValSum = new Float32Array(HEAT_W * HEAT_H);
@@ -1213,10 +1509,24 @@
     heatValSum.fill(0);
     heatWeightSum.fill(0);
     heatHasData = false;
+    closestTarget = null;
+    updateTargetBadge();
     const c = $('heatCanvas');
     c.getContext('2d').clearRect(0, 0, c.width, c.height);
     roomPoints = [];
     drawRoomTopDown();
+    setButtons();
+  }
+
+  function updateTargetBadge() {
+    const el = $('stageTargetInfo');
+    if (!closestTarget) {
+      el.classList.remove('show');
+      el.textContent = '';
+      return;
+    }
+    el.textContent = `🎯 ЦІЛЬ: ${closestTarget.dist.toFixed(1)} ${closestTarget.unit} (A ${Math.round(closestTarget.panA)}°, B ${Math.round(closestTarget.tiltB)}°)`;
+    el.classList.add('show');
   }
 
   function addHeatSample(nx, ny, val, rows) {
@@ -1230,9 +1540,7 @@
     const y0 = Math.max(0, Math.floor(cy - radY));
     const y1 = Math.min(HEAT_H - 1, Math.ceil(cy + radY));
 
-    const invRx = 1 / radX;
-    const invRy = 1 / radY;
-
+    const invRx = 1 / radX, invRy = 1 / radY;
     for (let gy = y0; gy <= y1; gy++) {
       const dy = (gy - cy) * invRy;
       const dy2 = dy * dy;
@@ -1252,6 +1560,39 @@
     renderHeatmap();
   }
 
+  // Пошук найближчої цілі по згладженій тепловій карті (фільтрує одиничні шуми датчика)
+  function findClosestTargetFromHeatmap() {
+    if (!heatHasData || heatModeSnapshot === 'gyro_angle') return null;
+    const { minA, maxA, minB, maxB } = getLimits();
+    const { max: maxScale, unit } = getActiveRange(heatModeSnapshot);
+
+    let bestVal = Infinity;
+    let bestGx = -1, bestGy = -1;
+
+    for (let gy = 0; gy < HEAT_H; gy++) {
+      const rowOffset = gy * HEAT_W;
+      for (let gx = 0; gx < HEAT_W; gx++) {
+        const i = rowOffset + gx;
+        const w = heatWeightSum[i];
+        if (w < 0.18) continue;
+        const avg = heatValSum[i] / w;
+        if (avg > 0 && avg < bestVal) {
+          bestVal = avg;
+          bestGx = gx;
+          bestGy = gy;
+        }
+      }
+    }
+
+    if (bestGx < 0 || bestVal >= maxScale * 0.98) return null;
+
+    const nx = bestGx / (HEAT_W - 1);
+    const ny = bestGy / (HEAT_H - 1);
+    const panA = minA + nx * (maxA - minA);
+    const tiltB = minB + (1 - ny) * (maxB - minB);
+    return { dist: bestVal, panA, tiltB, nx, ny, unit };
+  }
+
   function renderHeatmap() {
     const c = $('heatCanvas'), ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
@@ -1265,10 +1606,7 @@
     for (let i = 0; i < HEAT_W * HEAT_H; i++) {
       const w = heatWeightSum[i];
       const o = i * 4;
-      if (w < 0.006) {
-        px[o + 3] = 0;
-        continue;
-      }
+      if (w < 0.006) { px[o + 3] = 0; continue; }
       const avg = heatValSum[i] / w;
       const t = clamp((avg - min) / span, 0, 1);
       const li = Math.round(t * 255) * 3;
@@ -1283,6 +1621,45 @@
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(heatOffscreen, 0, 0, c.width, c.height);
+
+    // Малюємо маркер найближчої цілі поверх карти
+    if (closestTarget) {
+      const tx = closestTarget.nx * c.width;
+      const ty = closestTarget.ny * c.height;
+
+      ctx.strokeStyle = '#00e676';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 18, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(tx - 26, ty); ctx.lineTo(tx - 10, ty);
+      ctx.moveTo(tx + 10, ty); ctx.lineTo(tx + 26, ty);
+      ctx.moveTo(tx, ty - 26); ctx.lineTo(tx, ty - 10);
+      ctx.moveTo(tx, ty + 10); ctx.lineTo(tx, ty + 26);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const lbl = `${closestTarget.dist.toFixed(1)} ${closestTarget.unit}`;
+      ctx.font = 'bold 13px ui-monospace, monospace';
+      const tw = ctx.measureText(lbl).width + 14;
+      const lx = clamp(tx + 22, 8, c.width - tw - 8);
+      const ly = clamp(ty - 14, 24, c.height - 10);
+      ctx.fillStyle = 'rgba(7, 14, 24, 0.86)';
+      ctx.strokeStyle = '#00e676';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly - 17, tw, 24, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#86ffbe';
+      ctx.fillText(lbl, lx + 7, ly - 1);
+    }
     ctx.restore();
   }
 
@@ -1324,38 +1701,95 @@
     ctx.arc(cx, cy, 7, 0, Math.PI * 2);
     ctx.fill();
 
-    if (roomPoints.length < 2) return;
-
-    const sorted = [...roomPoints].sort((a, b) => a.angle - b.angle);
-    ctx.beginPath();
-    sorted.forEach((pt, i) => {
-      const rad = ((pt.angle - 90) * Math.PI) / 180;
-      const r = clamp(pt.dist / maxVal, 0.04, 1.03) * maxR;
-      const x = cx + Math.cos(rad) * r;
-      const y = cy + Math.sin(rad) * r;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = 'rgba(56, 226, 255, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    for (const pt of sorted) {
-      const rad = ((pt.angle - 90) * Math.PI) / 180;
-      const r = clamp(pt.dist / maxVal, 0.04, 1.03) * maxR;
-      const x = cx + Math.cos(rad) * r;
-      const y = cy + Math.sin(rad) * r;
-      ctx.fillStyle = colorForValue(pt.dist, 0.95, mode);
+    if (roomPoints.length >= 2) {
+      const sorted = [...roomPoints].sort((a, b) => a.angle - b.angle);
       ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
-      ctx.fill();
+      sorted.forEach((pt, i) => {
+        const rad = ((pt.angle - 90) * Math.PI) / 180;
+        const r = clamp(pt.dist / maxVal, 0.04, 1.03) * maxR;
+        const x = cx + Math.cos(rad) * r;
+        const y = cy + Math.sin(rad) * r;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = 'rgba(56, 226, 255, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      for (const pt of sorted) {
+        const rad = ((pt.angle - 90) * Math.PI) / 180;
+        const r = clamp(pt.dist / maxVal, 0.04, 1.03) * maxR;
+        const x = cx + Math.cos(rad) * r;
+        const y = cy + Math.sin(rad) * r;
+        ctx.fillStyle = colorForValue(pt.dist, 0.95, mode);
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Маркер найближчої цілі на виді зверху
+    if (closestTarget) {
+      const rad = ((closestTarget.panA - 90) * Math.PI) / 180;
+      const r = clamp(closestTarget.dist / maxVal, 0.04, 1.03) * maxR;
+      const x = cx + Math.cos(rad) * r;
+      const y = cy + Math.sin(rad) * r;
+
+      ctx.strokeStyle = 'rgba(0, 230, 118, 0.5)';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = '#00e676';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.stroke();
     }
   }
 
   /* ==========================================================================
-     8. СКАН ЗМІЙКОЮ (A × B) — З ВИХОДОМ НА minA ТА РЕАЛЬНИМ ЧАСОМ ПРОХОДУ
+     8. АВТО-НАВЕДЕННЯ НА НАЙБЛИЖЧУ ЦІЛЬ
+     ========================================================================== */
+  async function aimAtClosestTarget(opts = {}) {
+    if (!closestTarget || isAiming || isScanning || isCalibrating) return;
+    isAiming = true;
+    mouseEnabled = false;
+    mouseHasMoved = false;
+    setButtons();
+    $('stage').classList.add('locked');
+    $('stageLabel').textContent = 'AIMING AT TARGET...';
+
+    const t = closestTarget;
+    const aimSpd = clamp(Number($('speed').value) || 75, 30, 100);
+    log(`🎯 Наведення на ціль: ${t.dist.toFixed(1)} ${t.unit} → A=${Math.round(t.panA)}°, B=${Math.round(t.tiltB)}°`);
+
+    try {
+      await moveAxesTo(t.panA, t.tiltB, aimSpd, () => isAiming);
+      $('stageLabel').textContent = `LOCKED • ${t.dist.toFixed(1)} ${t.unit}`;
+      log(`✔ Наведено на ціль (факт A=${Math.round(pos.A)}°, B=${Math.round(pos.B)}°).`);
+      if (isConnected) await testSound();
+
+      if (opts.fromScan && $('autoFireAfterAim').checked && isConnected && !isFiring) {
+        log('🔥 Авто-залп після наведення...');
+        isAiming = false;
+        setButtons();
+        await fireShot();
+        return;
+      }
+    } finally {
+      isAiming = false;
+      setButtons();
+    }
+  }
+
+  /* ==========================================================================
+     9. СКАН ЗМІЙКОЮ (A × B) + РЕАЛЬНІ ЕНКОДЕРИ + АВТО-НАВЕДЕННЯ
      ========================================================================== */
   async function scanXY() {
-    if (isScanning || isFiring) return;
+    if (isScanning || isFiring || isAiming) return;
     const mode = $('sensorMode').value;
     if (!isConnected && mode !== 'demo') {
       showModal('EV3 не підключено', 'Підключи EV3 або обери «Демо-режим (без EV3)» у вкладці Датчик / Скан.');
@@ -1374,43 +1808,41 @@
     const startAtMin = $('scanStartAtMin').checked;
     const scanSpd = clamp(Number($('scanSpeed').value) || 45, 25, 85);
     const tiltPwr = clamp(Number($('tiltPowerB').value) || 75, 45, 100);
+    const degPerSecAB = getDegPerSecAB();
     const rangeA = maxA - minA;
     const rangeB = maxB - minB;
     const stepB = rangeB / rows;
     const totalPositions = rows + 1;
     const { max: maxScale } = getActiveRange(mode);
 
-    // Реальний час проходу по A з урахуванням діапазону (minA..maxA)
-    const sweepMs = isConnected
-      ? Math.round(clamp((rangeA / (scanSpd * DEG_PER_SEC_PER_POWER)) * 1000, 700, 6500))
-      : Math.round(clamp(1600 * (45 / scanSpd), 800, 2600));
-    const tiltStepMs = Math.max(80, Math.round((stepB / (tiltPwr * DEG_PER_SEC_PER_POWER)) * 1000));
+    const useEnc = isConnected && $('useEncoders').checked && (await readEncoders());
+    const nominalSweepMs = isConnected
+      ? Math.round(clamp((rangeA / (scanSpd * degPerSecAB)) * 1000, 700, 7000))
+      : Math.round(clamp(1500 * (45 / scanSpd), 800, 2400));
+    const maxSweepMs = useEnc ? Math.round(nominalSweepMs * 1.8 + 700) : nominalSweepMs;
 
-    log(`Скан: ${totalPositions} ярусів B (${minB}°..${maxB}°), A (${minA}°..${maxA}°), прохід ${sweepMs}мс`);
+    log(`Скан (${useEnc ? 'ENC' : 'SIM'}): ${totalPositions} ярусів B (${minB}°..${maxB}°), A (${minA}°..${maxA}°)`);
 
     try {
       $('stageLabel').textContent = 'SCANNING...';
       let liveCount = 0;
 
-      // 1. Початкове позиціонування A → minA і B → стартова межа
+      // 1. Початковий вихід A → minA та B → стартовий край
       if (isConnected) {
-        const deltaA = minA - pos.A;
-        if (Math.abs(deltaA) > 4) {
-          const homeAMs = Math.max(120, Math.round((Math.abs(deltaA) / (scanSpd * DEG_PER_SEC_PER_POWER)) * 1000));
-          await setMotorPower('A', PORT_A, Math.sign(deltaA) * scanSpd, true);
-          await sleep(homeAMs);
-          await setMotorPower('A', PORT_A, 0, true);
-          await sleep(120);
+        await moveMotorToAngle('A', PORT_A, minA, scanSpd, degPerSecAB, { tolerance: 4, shouldContinue: () => isScanning });
+        if (!isScanning) return;
+        const startB = startAtMin ? minB : maxB;
+        if (useEnc) {
+          await moveMotorToAngle('B', PORT_B, startB, tiltPwr, degPerSecAB, { tolerance: 3, shouldContinue: () => isScanning });
+        } else {
+          const startPwrB = startAtMin ? -tiltPwr : tiltPwr;
+          const startBMs = Math.max(350, Math.round((rangeB / (tiltPwr * degPerSecAB)) * 1000 * 1.4));
+          await setMotorPower('B', PORT_B, startPwrB, true);
+          await sleep(startBMs);
+          await setMotorPower('B', PORT_B, 0, true);
+          await sleep(140);
+          pos.B = startB;
         }
-        pos.A = minA;
-
-        const startPwrB = startAtMin ? -tiltPwr : tiltPwr;
-        const startBMs = Math.max(350, Math.round((rangeB / (tiltPwr * DEG_PER_SEC_PER_POWER)) * 1000 * 1.4));
-        await setMotorPower('B', PORT_B, startPwrB, true);
-        await sleep(startBMs);
-        await setMotorPower('B', PORT_B, 0, true);
-        await sleep(140);
-        pos.B = startAtMin ? minB : maxB;
         updateUI();
       }
 
@@ -1423,53 +1855,63 @@
         const ny = startAtMin ? (1 - r / rows) : (r / rows);
 
         if (r > 0 && isConnected) {
-          const dir = startAtMin ? 1 : -1;
-          await setMotorPower('B', PORT_B, dir * tiltPwr, true);
-          await sleep(tiltStepMs);
-          await setMotorPower('B', PORT_B, 0, true);
-          await sleep(130);
+          await moveMotorToAngle('B', PORT_B, goalB, tiltPwr, degPerSecAB, { tolerance: 3, shouldContinue: () => isScanning });
+        } else if (!isConnected) {
+          pos.B = goalB;
         }
-        pos.B = goalB;
 
         if (isConnected) {
           await setMotorPower('A', PORT_A, ltr ? scanSpd : -scanSpd, true);
         }
 
         const t0 = performance.now();
-        while (performance.now() - t0 < sweepMs) {
+        let lastEncA = pos.A;
+        let lastMoveA = t0;
+
+        while (performance.now() - t0 < maxSweepMs) {
           if (!isScanning) return;
 
-          const p = clamp((performance.now() - t0) / sweepMs, 0, 1);
-          const nx = ltr ? p : 1 - p;
-          pos.A = minA + nx * rangeA;
+          let nx;
+          if (useEnc) {
+            await readEncoders();
+            nx = clamp((pos.A - minA) / rangeA, 0, 1);
+            if (Math.abs(pos.A - lastEncA) >= 1.5) {
+              lastEncA = pos.A;
+              lastMoveA = performance.now();
+            } else if (performance.now() - lastMoveA > 650) {
+              break; // досягли механічного упору
+            }
+          } else {
+            const p = clamp((performance.now() - t0) / nominalSweepMs, 0, 1);
+            nx = ltr ? p : 1 - p;
+            pos.A = minA + nx * rangeA;
+          }
 
           $('reticle').style.left = `${(nx * 100).toFixed(2)}%`;
           $('reticle').style.top = `${(ny * 100).toFixed(2)}%`;
 
           let sampleVal = null;
           if (mode === 'demo') {
-            // Реалістична сцена в демо: два близькі об'єкти + плавний фон кімнати
-            const obj1 = Math.hypot((nx - 0.32) * 1.4, ny - 0.55);
-            const obj2 = Math.hypot((nx - 0.72) * 1.4, ny - 0.35);
-            const base = maxScale * (0.72 + 0.16 * Math.sin(nx * Math.PI + demoSeed));
-            const dip1 = Math.exp(-obj1 * obj1 * 18) * (maxScale * 0.62);
-            const dip2 = Math.exp(-obj2 * obj2 * 22) * (maxScale * 0.48);
-            sampleVal = clamp(base - dip1 - dip2, 5, maxScale);
+            const obj1 = Math.hypot((nx - 0.30) * 1.4, ny - 0.56);
+            const obj2 = Math.hypot((nx - 0.74) * 1.4, ny - 0.34);
+            const base = maxScale * (0.76 + 0.14 * Math.sin(nx * Math.PI + demoSeed));
+            const dip1 = Math.exp(-obj1 * obj1 * 18) * (maxScale * 0.65);
+            const dip2 = Math.exp(-obj2 * obj2 * 22) * (maxScale * 0.45);
+            sampleVal = clamp(base - dip1 - dip2, 6, maxScale);
             handleSensorReading(sampleVal, 'см', 'demo');
             liveCount++;
-            await sleep(32);
+            await sleep(28);
           } else {
             const v = await readSensorValue();
             if (v !== null) {
               if (mode === 'us_cm' && (v >= 255 || v < 0)) {
-                // Поза діапазоном фарбуємо як дальній фон (maxScale), щоб не було чорних дірок
                 sampleVal = maxScale;
               } else {
                 sampleVal = v;
                 liveCount++;
               }
             }
-            await sleep(35);
+            await sleep(25);
           }
 
           if (sampleVal !== null) {
@@ -1480,47 +1922,49 @@
             }
           }
           updateUI();
+
+          if (useEnc && ((ltr && pos.A >= maxA - 3) || (!ltr && pos.A <= minA + 3))) {
+            break;
+          }
         }
 
         if (isConnected) await setMotorPower('A', PORT_A, 0, true);
       }
 
-      // 3. Повернути B і A в центр
-      if (isConnected) {
-        const centerB = (minB + maxB) / 2;
-        const backB = centerB - pos.B;
-        if (Math.abs(backB) > 2) {
-          const backMs = Math.max(120, Math.round((Math.abs(backB) / (tiltPwr * DEG_PER_SEC_PER_POWER)) * 1000));
-          await setMotorPower('B', PORT_B, Math.sign(backB) * tiltPwr, true);
-          await sleep(backMs);
-          await setMotorPower('B', PORT_B, 0, true);
-          pos.B = centerB;
-        }
+      // 3. Пошук найближчої цілі на карті
+      closestTarget = findClosestTargetFromHeatmap();
+      updateTargetBadge();
+      renderHeatmap();
+      drawRoomTopDown();
+
+      if (closestTarget) {
+        log(`🎯 Найближча ціль: ${closestTarget.dist.toFixed(1)} ${closestTarget.unit} при A=${Math.round(closestTarget.panA)}°, B=${Math.round(closestTarget.tiltB)}°.`);
+      } else {
+        log(`Скан готовий. Замірів: ${liveCount}, близької цілі не виявлено.`);
+      }
+
+      // 4. Авто-наведення на ціль АБО повернення в центр
+      if (closestTarget && $('autoAimAfterScan').checked) {
+        isScanning = false;
+        setButtons();
+        await aimAtClosestTarget({ fromScan: true });
+        return;
+      } else if (isConnected) {
         const centerA = (minA + maxA) / 2;
-        const backA = centerA - pos.A;
-        if (Math.abs(backA) > 4) {
-          const backAMs = Math.max(120, Math.round((Math.abs(backA) / (scanSpd * DEG_PER_SEC_PER_POWER)) * 1000));
-          await setMotorPower('A', PORT_A, Math.sign(backA) * scanSpd, true);
-          await sleep(backAMs);
-          await setMotorPower('A', PORT_A, 0, true);
-          pos.A = centerA;
-        }
-        $('reticle').style.left = '50%';
-        $('reticle').style.top = '50%';
-        updateUI();
+        const centerB = (minB + maxB) / 2;
+        await moveAxesTo(centerA, centerB, scanSpd, () => isScanning);
       }
 
       $('stageLabel').textContent = 'SCAN COMPLETE';
-      log(`Скан готовий. Валідних замірів: ${liveCount}.`);
     } finally {
-      if (isConnected) await stopAll(1);
+      if (isConnected && !isAiming) await stopAll(1);
       isScanning = false;
       setButtons();
     }
   }
 
   /* ==========================================================================
-     9. КАЛІБРОВКА B
+     10. КАЛІБРОВКА B (З ПРИВ'ЯЗКОЮ РЕАЛЬНОГО ЕНКОДЕРА ДО minB)
      ========================================================================== */
   async function runCalibration() {
     if (!isConnected || isCalibrating) return;
@@ -1532,31 +1976,32 @@
       const tiltPwr = clamp(Number($('tiltPowerB').value) || 75, 45, 100);
       const { minB, maxB } = getLimits();
       const centerB = (minB + maxB) / 2;
+      const degPerSecAB = getDegPerSecAB();
 
-      log(`Калібр B: вгору/вниз (${minB}..${maxB}, центр ${centerB}°)`);
+      log(`Калібр B: тест вгору/вниз (${minB}°..${maxB}°, центр ${centerB}°)`);
       await setMotorPower('B', PORT_B, tiltPwr, true);
       await sleep(700);
       await setMotorPower('B', PORT_B, -tiltPwr, true);
       await sleep(1500);
       await setMotorPower('B', PORT_B, 0, true);
-      await sleep(250);
+      await sleep(220);
 
-      pos.B = minB;
-      const dist = centerB - minB;
-      if (Math.abs(dist) > 2) {
-        const pwr = 60;
-        const durationMs = Math.max(100, Math.round((Math.abs(dist) / (pwr * DEG_PER_SEC_PER_POWER)) * 1000));
-        log(`Калібр B: рух до центру ${centerB}° (${durationMs}мс)`);
-        await setMotorPower('B', PORT_B, Math.sign(dist) * pwr, true);
-        await sleep(durationMs);
-        await setMotorPower('B', PORT_B, 0, true);
-        await sleep(150);
-      }
-
-      pos.B = centerB;
-      targetTilt = rawTargetTilt = centerB;
+      // Прив'язуємо реальний енкодер B до minB у нижньому упорі
+      if ($('useEncoders').checked) await readEncoders();
+      anchorLogicalPos('B', minB);
       updateUI();
-      log(`Калібр B готово. B = ${centerB}°.`);
+
+      // Точний вихід у центр
+      log(`Калібр B: рух до центру ${centerB}° [${isEncodersActive() ? 'ENC' : 'SIM'}]`);
+      await moveMotorToAngle('B', PORT_B, centerB, 60, degPerSecAB, {
+        tolerance: 2,
+        shouldContinue: () => isCalibrating
+      });
+
+      targetTilt = rawTargetTilt = pos.B;
+      syncReticleFromPos();
+      updateUI();
+      log(`Калібр B готово. B = ${Math.round(pos.B)}° (центр ${centerB}°).`);
     } finally {
       await stopAll(1);
       isCalibrating = false;
@@ -1565,7 +2010,7 @@
   }
 
   /* ==========================================================================
-     10. JOG-СЛАЙДЕРИ ТА SERVO LOOP
+     11. JOG-СЛАЙДЕРИ ТА SERVO LOOP (З РЕАЛЬНИМИ ЕНКОДЕРАМИ)
      ========================================================================== */
   function bindJog(key, mask) {
     const slider = $('jog' + key), label = $('jog' + key + 'Label');
@@ -1607,34 +2052,58 @@
       lastTime = now;
 
       const { minA, maxA, minB, maxB } = getLimits();
+      const degPerSecAB = getDegPerSecAB();
+      const degPerSecC = getDegPerSecC();
 
-      if (jogSpeed.A !== 0) pos.A = clamp(pos.A + jogSpeed.A * DEG_PER_SEC_PER_POWER * dt, minA, maxA);
-      if (jogSpeed.B !== 0) pos.B = clamp(pos.B + jogSpeed.B * DEG_PER_SEC_PER_POWER * dt, minB, maxB);
-      if (jogSpeed.C !== 0) pos.C += jogSpeed.C * DEG_PER_SEC_PER_POWER * dt;
+      const busyAuto = isCalibrating || isScanning || isAiming || isFiring;
+      const prevA = pos.A, prevB = pos.B;
 
-      if (mouseEnabled && mouseHasMoved && isConnected && writer && !isCalibrating && !isScanning) {
-        targetPan  += (rawTargetPan  - targetPan)  * 0.3;
-        targetTilt += (rawTargetTilt - targetTilt) * 0.3;
+      // 1. Читання реальних енкодерів (працює навіть при вимкненій мишці — для кнопки "Взяти")
+      let gotRealEnc = false;
+      if (isConnected && $('useEncoders').checked && !busyAuto) {
+        gotRealEnc = await readEncoders();
+      }
+
+      // 2. Симуляція jog (тільки якщо реальні енкодери не активні)
+      if (!gotRealEnc) {
+        if (jogSpeed.A !== 0) pos.A = clamp(pos.A + jogSpeed.A * degPerSecAB * dt, minA, maxA);
+        if (jogSpeed.B !== 0) pos.B = clamp(pos.B + jogSpeed.B * degPerSecAB * dt, minB, maxB);
+        if (jogSpeed.C !== 0) pos.C += jogSpeed.C * degPerSecC * dt;
+      }
+
+      // 3. Стеження за мишкою
+      if (mouseEnabled && mouseHasMoved && isConnected && writer && !busyAuto) {
+        targetPan  += (rawTargetPan  - targetPan)  * 0.35;
+        targetTilt += (rawTargetTilt - targetTilt) * 0.35;
 
         const errA = targetPan - pos.A;
         const errB = targetTilt - pos.B;
         const maxSpd = Number($('speed').value) || 75;
+        const deadband = gotRealEnc ? 3 : 4;
 
-        const pwrA = Math.abs(errA) > 4 ? clamp(Math.round(errA * 1.2), -maxSpd, maxSpd) : 0;
-        const pwrB = Math.abs(errB) > 4 ? clamp(Math.round(errB * 1.2), -maxSpd, maxSpd) : 0;
+        const pwrA = Math.abs(errA) > deadband
+          ? Math.sign(errA) * clamp(Math.round(Math.abs(errA) * 1.2), gotRealEnc ? 14 : 5, maxSpd)
+          : 0;
+        const pwrB = Math.abs(errB) > deadband
+          ? Math.sign(errB) * clamp(Math.round(Math.abs(errB) * 1.2), gotRealEnc ? 14 : 5, maxSpd)
+          : 0;
 
         await setMotorPower('A', PORT_A, pwrA);
         await setMotorPower('B', PORT_B, pwrB);
 
-        const nextA = pwrA !== 0 ? clamp(pos.A + pwrA * DEG_PER_SEC_PER_POWER * dt, minA, maxA) : pos.A;
-        const nextB = pwrB !== 0 ? clamp(pos.B + pwrB * DEG_PER_SEC_PER_POWER * dt, minB, maxB) : pos.B;
-        const atLimA = pwrA !== 0 && nextA === pos.A;
-        const atLimB = pwrB !== 0 && nextB === pos.B;
-        pos.A = nextA;
-        pos.B = nextB;
+        let movedA = pos.A - prevA;
+        let movedB = pos.B - prevB;
+        if (!gotRealEnc) {
+          const nextA = pwrA !== 0 ? clamp(pos.A + pwrA * degPerSecAB * dt, minA, maxA) : pos.A;
+          const nextB = pwrB !== 0 ? clamp(pos.B + pwrB * degPerSecAB * dt, minB, maxB) : pos.B;
+          movedA = nextA - pos.A;
+          movedB = nextB - pos.B;
+          pos.A = nextA;
+          pos.B = nextB;
+        }
 
-        checkStall('A', pwrA, errA, dt, atLimA);
-        checkStall('B', pwrB, errB, dt, atLimB);
+        checkStall('A', pwrA, errA, dt, movedA);
+        checkStall('B', pwrB, errB, dt, movedB);
       }
       updateUI();
     } finally {
@@ -1643,7 +2112,7 @@
   }
 
   /* ==========================================================================
-     11. UI / СТАТУС / КНОПКИ
+     12. UI / СТАТУС / КНОПКИ
      ========================================================================== */
   function updateUI() {
     $('posA').textContent = `${Math.round(pos.A)}°`;
@@ -1661,25 +2130,28 @@
 
   function setButtons() {
     const dis = !isConnected;
-    const busy = isCalibrating || isScanning;
+    const busy = isCalibrating || isScanning || isAiming;
     $('connectBtn').textContent = isConnected ? "Від'єднати EV3" : 'Підключити EV3';
     $('calibBtn').disabled = dis || busy;
-    $('scanBtn').disabled = busy;
+    $('scanBtn').disabled = busy || isFiring;
+    $('aimTargetBtn').disabled = !closestTarget || busy || isFiring;
     $('detectSensorBtn').disabled = dis || busy;
+    $('readEncNowBtn').disabled = dis || busy;
     $('readSensorBtn').disabled = (dis && $('sensorMode').value !== 'demo') || busy;
     $('soundBtn').disabled = dis;
     $('enableBtn').disabled = dis || busy;
     $('fireBtn').disabled = dis || isFiring || busy;
-    $('stopBtn').disabled = dis && !isScanning;
+    $('stopBtn').disabled = dis && !isScanning && !isAiming;
     $('zeroAllBtn').disabled = dis || busy;
     $('jogA').disabled = $('jogB').disabled = $('jogC').disabled = dis || busy;
     document.querySelectorAll('[data-grab]').forEach(b => b.disabled = dis || busy);
     $('enableBtn').textContent = mouseEnabled ? 'Мишка: ВКЛ' : 'Мишка: ВИМК';
     $('enableBtn').classList.toggle('primary', mouseEnabled);
+    updateEncoderBadges();
   }
 
   async function emergencyStop(msg = 'Зупинено') {
-    mouseEnabled = mouseHasMoved = isCalibrating = isScanning = false;
+    mouseEnabled = mouseHasMoved = isCalibrating = isScanning = isAiming = isFiring = false;
     clearStall('A');
     clearStall('B');
     try { if (isConnected) await stopAll(1); } catch {}
@@ -1689,7 +2161,7 @@
   }
 
   /* ==========================================================================
-     12. ПІДКЛЮЧЕННЯ / ВІДКЛЮЧЕННЯ EV3
+     13. ПІДКЛЮЧЕННЯ / ВІДКЛЮЧЕННЯ EV3
      ========================================================================== */
   async function connectEV3() {
     if (!('serial' in navigator)) {
@@ -1704,11 +2176,21 @@
       rxBuffer = new Uint8Array(0);
       pendingReplies.clear();
       isConnected = true;
+      encLive = false;
+      encFailCount = 0;
       void startReadLoop();
 
       await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
+      encOffset.A = encOffset.B = encOffset.C = 0;
+      rawEnc.A = rawEnc.B = rawEnc.C = 0;
+      pos.A = pos.B = pos.C = 0;
       await stopAll(1);
       await testSound();
+
+      if ($('useEncoders').checked) {
+        const ok = await readEncoders();
+        log(ok ? 'Реальні енкодери EV3 (A, B, C) активовано.' : 'Енкодери не відповіли — працюю в режимі симуляції.');
+      }
 
       if (servoTimer) clearInterval(servoTimer);
       lastTime = performance.now();
@@ -1717,12 +2199,12 @@
       syncPollTimer();
       setStatus('EV3 підключено', true);
       setButtons();
-      log('EV3 підключено (v10.2).');
-
+      log('EV3 підключено (v10.3).');
       await inspectSelectedPort();
     } catch (e) {
       readLoopRunning = false;
       isConnected = false;
+      encLive = false;
       pendingReplies.forEach(p => { clearTimeout(p.timer); p.resolve(null); });
       pendingReplies.clear();
       try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch {}
@@ -1741,6 +2223,7 @@
     if (servoTimer) { clearInterval(servoTimer); servoTimer = null; }
     await emergencyStop('Від’єднано');
     isConnected = false;
+    encLive = false;
     pendingReplies.forEach(p => { clearTimeout(p.timer); p.resolve(null); });
     pendingReplies.clear();
     try {
@@ -1757,7 +2240,7 @@
   }
 
   /* ==========================================================================
-     13. НАЛАШТУВАННЯ (localStorage + cookie)
+     14. НАЛАШТУВАННЯ (localStorage + cookie)
      ========================================================================== */
   function saveSettings() {
     const d = {};
@@ -1813,13 +2296,15 @@
   }
 
   /* ==========================================================================
-     14. ОБРОБНИКИ ПОДІЙ
+     15. ОБРОБНИКИ ПОДІЙ
      ========================================================================== */
   settingIds.forEach(id => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('change', () => {
       saveSettings();
+      if (id === 'revA') preservePosOnReverseToggle('A');
+      if (id === 'revB') preservePosOnReverseToggle('B');
       if (id === 'roomZoom') drawRoomTopDown();
       if (id === 'paletteName' || id === 'paletteMax') {
         buildLegend();
@@ -1835,23 +2320,41 @@
         void inspectSelectedPort();
       }
       if (id === 'pollToggle') syncPollTimer();
+      if (id === 'useEncoders') {
+        encFailCount = 0;
+        if ($('useEncoders').checked && isConnected) {
+          void readEncoders().then(() => { updateUI(); updateEncoderBadges(); });
+        } else {
+          encLive = false;
+          updateEncoderBadges();
+        }
+      }
     });
     el.addEventListener('input', saveSettings);
   });
 
-  document.querySelectorAll('[data-grab]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('[data-grab]').forEach(b => b.addEventListener('click', async () => {
+    if (isConnected && $('useEncoders').checked) await readEncoders();
     $(b.dataset.target).value = Math.round(pos[b.dataset.grab]);
     saveSettings();
+    log(`Межу ${b.dataset.target} встановлено в ${Math.round(pos[b.dataset.grab])}°.`);
   }));
 
   $('connectBtn').addEventListener('click', () => isConnected ? void disconnectEV3() : void connectEV3());
   $('calibBtn').addEventListener('click', () => void runCalibration());
   $('scanBtn').addEventListener('click', () => void scanXY());
+  $('aimTargetBtn').addEventListener('click', () => void aimAtClosestTarget({ fromScan: false }));
   $('detectSensorBtn').addEventListener('click', () => void autoDetectSensors());
+  $('readEncNowBtn').addEventListener('click', async () => {
+    const ok = await readEncoders();
+    updateUI();
+    log(ok
+      ? `Енкодери: A=${Math.round(pos.A)}° (raw ${rawEnc.A}), B=${Math.round(pos.B)}° (raw ${rawEnc.B}), C=${Math.round(pos.C)}° (raw ${rawEnc.C})`
+      : 'Не вдалося зчитати енкодери.');
+  });
   $('readSensorBtn').addEventListener('click', async () => {
     const v = await readSensorValue();
-    const u = getSensorUnit();
-    log(v !== null ? `Датчик: ${v.toFixed(1)} ${u}` : 'Немає відповіді від датчика');
+    log(v !== null ? `Датчик: ${v.toFixed(1)} ${getSensorUnit()}` : 'Немає відповіді від датчика');
   });
   $('clearMapBtn').addEventListener('click', clearHeatCanvas);
   $('soundBtn').addEventListener('click', () => void testSound());
@@ -1861,6 +2364,8 @@
 
   $('zeroAllBtn').addEventListener('click', async () => {
     pos.A = pos.B = pos.C = 0;
+    rawEnc.A = rawEnc.B = rawEnc.C = 0;
+    encOffset.A = encOffset.B = encOffset.C = 0;
     targetPan = targetTilt = 0;
     rawTargetPan = rawTargetTilt = 0;
     $('reticle').style.left = '50%';
@@ -1869,7 +2374,7 @@
     clearStall('B');
     if (isConnected) await sendNoReply([OP_OUTPUT_CLR_COUNT, 0x00, MOTOR_MASK_ALL]);
     updateUI();
-    log('Усі кути скинуто в 0°.');
+    log('Усі енкодери та кути скинуто в 0°.');
   });
 
   $('enableBtn').addEventListener('click', async () => {
@@ -1878,6 +2383,7 @@
     mouseHasMoved = false;
     if (mouseEnabled) {
       await stopAll(1);
+      if ($('useEncoders').checked) await readEncoders();
       lastPower.A = lastPower.B = null;
       targetPan = rawTargetPan = pos.A;
       targetTilt = rawTargetTilt = pos.B;
@@ -1891,7 +2397,7 @@
   });
 
   $('stage').addEventListener('pointermove', (e) => {
-    if (!mouseEnabled || isScanning) return;
+    if (!mouseEnabled || isScanning || isAiming) return;
     const rect = $('stage').getBoundingClientRect();
     const px = clamp(e.clientX - rect.left, 0, rect.width);
     const py = clamp(e.clientY - rect.top, 0, rect.height);
@@ -1911,7 +2417,7 @@
   });
 
   $('stage').addEventListener('mousedown', (e) => {
-    if (e.button === 0 && isConnected && !isCalibrating && !isScanning) {
+    if (e.button === 0 && isConnected && !isCalibrating && !isScanning && !isAiming) {
       e.preventDefault();
       void fireShot();
     }
@@ -1930,7 +2436,7 @@
   });
 
   /* ==========================================================================
-     15. ІНІЦІАЛІЗАЦІЯ
+     16. ІНІЦІАЛІЗАЦІЯ
      ========================================================================== */
   loadSettings();
   buildLegend();
@@ -1938,7 +2444,7 @@
   setButtons();
   syncPollTimer();
   void inspectSelectedPort();
-  log('v10.2 готова. Обери «Демо-режим» і тисни «Плавне сканування» для перевірки палітри або підключай EV3.');
+  log('v10.3 готова: реальні енкодери (0xB3), авто-наведення на ціль і калібрування A/B та C.');
 })();
 </script>
 </body>
